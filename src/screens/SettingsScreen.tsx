@@ -9,6 +9,7 @@ import { StampOverlay } from '../stamp';
 import { StampSettings, Settings } from '../types';
 import { placePath, fmtDate } from '../util';
 import { shareFile } from '../exporter';
+import { checkUpdate, downloadAndInstall, currentBuild } from '../updater';
 
 const COLORS = ['#000000', '#ffffff', '#7a4b1f', '#1c3d5a', '#2b8a3e', '#c92a2a', '#f08c00'];
 
@@ -124,6 +125,14 @@ export default function SettingsScreen() {
         <Btn small kind="light" title="تصدير نسخة احتياطية" onPress={backup} />
         <Btn small kind="light" title="استرجاع نسخة" onPress={restore} />
       </Row>
+      <H>{'\n'}التحديثات</H>
+      <Btn small kind="light" title={`البحث عن تحديث (النسخة الحالية ${currentBuild})`} onPress={async () => {
+        try {
+          const u = await checkUpdate();
+          if (!u) return Alert.alert('التحديث', 'عندك آخر نسخة');
+          Alert.alert('تحديث جديد', u.name, [{ text: 'لاحقاً' }, { text: 'تثبيت', onPress: () => downloadAndInstall().catch(e => Alert.alert('خطأ', e.message)) }]);
+        } catch (e: any) { Alert.alert('خطأ', e.message); }
+      }} />
       <Muted style={{ marginTop: 20, textAlign: 'center' }}>{`${data.photos.length} صورة • ${data.notes.length} ملاحظة • ${data.workOrders.length} أمر عمل`}</Muted>
     </ScrollView>
   );

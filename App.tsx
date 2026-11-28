@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { StoreProvider, useStore } from './src/store';
 import { C } from './src/ui';
+import { UpdateBanner } from './src/UpdateBanner';
 import CameraScreen from './src/screens/CameraScreen';
 import PhotosScreen from './src/screens/PhotosScreen';
 import NotesScreen from './src/screens/NotesScreen';
@@ -64,6 +65,7 @@ export default function App() {
       <StoreProvider>
         <StatusBar style="light" />
         <Root />
+        <UpdateBanner />
       </StoreProvider>
     </SafeAreaProvider>
   );
