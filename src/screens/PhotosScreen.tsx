@@ -1,0 +1,102 @@
+import React, { useMemo, useState } from 'react';
+import { View, Text, FlatList, Image, TouchableOpacity, useWindowDimensions, Alert, Modal } from 'react-native';
+import { useStore } from '../store';
+import { Btn, Row, Chip, C, s, Muted } from '../ui';
+import { PlacePicker } from '../PlacePicker';
+import { fmtDate, fmtDateTime, placePath, placeShort, fmtCoord, descendants } from '../util';
+import { shareFile } from '../exporter';
+import { deletePhotoFile } from '../photoService';
+
+export default function PhotosScreen({ navigation }: any) {
+  const { data, update } = useStore();
+  const { width } = useWindowDimensions();
+  const [sel, setSel] = useState<string[]>([]);
+  const [filterPlace, setFilterPlace] = useState<string | null>(null);
+  const [pick, setPick] = useState(false);
+  const [assign, setAssign] = useState(false);
+  const [view, setView] = useState<string | null>(null);
+  const [onlyFree, setOnlyFree] = useState(false);
+  const cols = 3;
+  const size = (width - 16) / cols - 4;
+
+  const usedIds = useMemo(() => new Set(data.notes.flatMap(n => n.photoIds)), [data.notes]);
+  const photos = useMemo(() => {
+    let p = data.photos;
+    if (filterPlace) { const ds = descendants(data.places, filterPlace); p = p.filter(x => x.placeId && ds.has(x.placeId)); }
+    if (onlyFree) p = p.filter(x => !usedIds.has(x.id));
+    return p;
+  }, [data.photos, filterPlace, onlyFree, usedIds]);
+
+  const toggle = (id: string) => setSel(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
+  const viewing = data.photos.find(p => p.id === view);
+
+  return (
+    <View style={s.screen}>
+      <View style={{ padding: 8, gap: 6 }}>
+        <Row>
+          <Chip label={filterPlace ? '📍 ' + placeShort(data.places, filterPlace) : '📍 كل المواقع'} active={!!filterPlace} onPress={() => (filterPlace ? setFilterPlace(null) : setPick(true))} />
+          <Chip label="بدون ملاحظة فقط" active={onlyFree} onPress={() => setOnlyFree(v => !v)} />
+          <Muted>{photos.length} صورة</Muted>
+        </Row>
+        {sel.length > 0 && (
+          <Row>
+            <Btn small title={`ملاحظة جديدة (${sel.length})`} onPress={() => { navigation.navigate('NoteEdit', { photoIds: sel }); setSel([]); }} />
+            <Btn small kind="light" title="تحديد الموقع" onPress={() => setAssign(true)} />
+            <Btn small kind="light" title="أمر عمل" onPress={() => { navigation.navigate('WorkOrderEdit', { photoIds: sel }); setSel([]); }} />
+            <Btn small kind="danger" title="حذف" onPress={() => Alert.alert('حذف الصور', `حذف ${sel.length} صورة من التطبيق؟ (تبقى نسخة المعرض)`, [
+              { text: 'إلغاء' },
+              { text: 'حذف', style: 'destructive', onPress: () => {
+                const ids = new Set(sel);
+                data.photos.filter(p => ids.has(p.id)).forEach(p => deletePhotoFile(p.uri));
+                update(d => ({ ...d, photos: d.photos.filter(p => !ids.has(p.id)), notes: d.notes.map(n => ({ ...n, photoIds: n.photoIds.filter(x => !ids.has(x)) })) }));
+                setSel([]);
+              } },
+            ])} />
+            <Btn small kind="ghost" title="إلغاء" onPress={() => setSel([])} />
+          </Row>
+        )}
+      </View>
+      <FlatList
+        data={photos}
+        keyExtractor={p => p.id}
+        numColumns={cols}
+        contentContainerStyle={{ padding: 6 }}
+        ListEmptyComponent={<Muted style={{ textAlign: 'center', marginTop: 40 }}>لا توجد صور. صوّر من تبويب الكاميرا وتنحفظ هنا تلقائياً.</Muted>}
+        renderItem={({ item, index }) => {
+          const showDate = index === 0 || fmtDate(photos[index - 1].takenAt) !== fmtDate(item.takenAt);
+          const on = sel.includes(item.id);
+          return (
+            <TouchableOpacity onPress={() => (sel.length ? toggle(item.id) : setView(item.id))} onLongPress={() => toggle(item.id)} style={{ margin: 2 }}>
+              <Image source={{ uri: item.uri }} style={{ width: size, height: size, borderRadius: 6, opacity: on ? 0.5 : 1 }} />
+              {on && <Text style={{ position: 'absolute', top: 4, right: 6, fontSize: 20 }}>✅</Text>}
+              {usedIds.has(item.id) && <Text style={{ position: 'absolute', bottom: 4, left: 6, fontSize: 12 }}>📝</Text>}
+              {showDate && <Text style={{ position: 'absolute', top: 2, left: 4, color: '#fff', fontSize: 10, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 3 }}>{fmtDate(item.takenAt)}</Text>}
+            </TouchableOpacity>
+          );
+        }}
+      />
+      <Muted style={{ textAlign: 'center', padding: 4 }}>اضغط مطولاً لتحديد عدة صور</Muted>
+
+      <Modal visible={!!viewing} onRequestClose={() => setView(null)}>
+        {viewing && (
+          <View style={{ flex: 1, backgroundColor: '#000' }}>
+            <Image source={{ uri: viewing.uri }} style={{ flex: 1, resizeMode: 'contain' }} />
+            <View style={{ padding: 10, backgroundColor: '#111' }}>
+              <Text style={{ color: '#fff' }}>{fmtDateTime(viewing.takenAt)} | {fmtCoord(viewing.lat, viewing.lng)}</Text>
+              <Text style={{ color: '#ccc' }}>{placePath(data.places, viewing.placeId) || 'بدون موقع'}</Text>
+              <Row style={{ marginTop: 8 }}>
+                <Btn small title="ملاحظة جديدة" onPress={() => { setView(null); navigation.navigate('NoteEdit', { photoIds: [viewing.id] }); }} />
+                <Btn small kind="light" title="مشاركة" onPress={() => shareFile(viewing.uri, 'image/jpeg', 'مشاركة الصورة')} />
+                <Btn small kind="ghost" title="إغلاق" style={{ borderColor: '#fff' }} onPress={() => setView(null)} />
+              </Row>
+            </View>
+          </View>
+        )}
+      </Modal>
+
+      <PlacePicker visible={pick} onClose={() => setPick(false)} onPick={setFilterPlace} title="تصفية حسب الموقع" />
+      <PlacePicker visible={assign} onClose={() => setAssign(false)} allowNone title="نقل الصور لموقع"
+        onPick={id => { const ids = new Set(sel); update(d => ({ ...d, photos: d.photos.map(p => (ids.has(p.id) ? { ...p, placeId: id } : p)) })); setSel([]); }} />
+    </View>
+  );
+}

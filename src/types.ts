@@ -1,0 +1,137 @@
+export type PlaceKind = 'area' | 'site' | 'zone' | 'facility' | 'part' | 'group';
+export type Side = 'inside' | 'outside' | '';
+
+export interface Place {
+  id: string;
+  parentId: string | null;
+  kind: PlaceKind;
+  name: string;
+  nameEn?: string;
+  code?: string;
+  side?: Side;
+  notes?: string;
+  companyIds?: string[];
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  role: string; // تشغيل، نظافة، صيانة، أمن ...
+  responsibilities: string;
+  contactName: string;
+  phone: string; // رقم واتساب بصيغة دولية 9665xxxxxxx
+  groupLink: string; // رابط قروب الواتساب
+  placeIds: string[];
+}
+
+export interface Photo {
+  id: string;
+  uri: string; // الصورة المختومة داخل التطبيق
+  rawUri?: string;
+  lat?: number;
+  lng?: number;
+  accuracy?: number;
+  takenAt: number;
+  placeId?: string | null;
+  width?: number;
+  height?: number;
+}
+
+export type NoteStatus = 'open' | 'commented' | 'closed';
+
+export interface Note {
+  id: string;
+  number: number;
+  placeId: string | null;
+  companyId: string | null;
+  textAr: string;
+  textEn: string;
+  textUr: string;
+  category: string;
+  priority: 'low' | 'medium' | 'high';
+  status: NoteStatus;
+  response: string; // رد الشركة
+  photoIds: string[];
+  lat?: number;
+  lng?: number;
+  createdAt: number;
+  updatedAt: number;
+  source: 'app' | 'import' | 'ai';
+  extra?: Record<string, string>; // أعمدة إضافية من ملف السناق لست المستورد
+}
+
+export type WorkOrderType = 'cleaning' | 'maintenance' | 'other';
+export type WorkOrderStatus = 'new' | 'sent' | 'in_progress' | 'done';
+
+export interface WorkOrder {
+  id: string;
+  number: number;
+  type: WorkOrderType;
+  companyId: string | null;
+  assigneeName: string;
+  assigneePhone: string;
+  placeId: string | null;
+  description: string;
+  dueDate: string;
+  status: WorkOrderStatus;
+  photoIds: string[];
+  noteIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DocFile {
+  id: string;
+  name: string;
+  uri: string;
+  mime: string;
+  size?: number;
+  addedAt: number;
+  analysis?: string;
+}
+
+export type StampPosition = 'bottom' | 'top';
+
+export interface StampSettings {
+  enabled: boolean;
+  position: StampPosition;
+  fontScale: number; // 0.6 - 1.6
+  bgOpacity: number; // 0 - 1
+  bgColor: string;
+  textColor: string;
+  logoUri: string | null;
+  logoScale: number; // 0.5 - 2
+  showLogo: boolean;
+  showCoords: boolean;
+  showDate: boolean;
+  showTime: boolean;
+  showPlace: boolean;
+  showProject: boolean;
+  customText: string;
+  fontFamily: string;
+  bold: boolean;
+  shadow: boolean;
+}
+
+export interface Settings {
+  supervisorName: string;
+  projectName: string;
+  areaName: string;
+  apiKey: string;
+  saveToGallery: boolean;
+  photoQuality: number;
+  stamp: StampSettings;
+  currentPlaceId: string | null;
+}
+
+export interface AppData {
+  version: number;
+  places: Place[];
+  companies: Company[];
+  photos: Photo[];
+  notes: Note[];
+  workOrders: WorkOrder[];
+  docs: DocFile[];
+  settings: Settings;
+  counters: { note: number; workOrder: number };
+}

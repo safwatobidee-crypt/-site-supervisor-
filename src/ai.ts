@@ -1,0 +1,124 @@
+import Anthropic from '@anthropic-ai/sdk';
+import * as FS from 'expo-file-system/legacy';
+import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+import { DocFile } from './types';
+
+const MODEL = 'claude-opus-5-5';
+
+function client(apiKey: string) {
+  if (!apiKey) throw new Error('أضف مفتاح Claude API من الإعدادات أولاً');
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+}
+
+async function ask(apiKey: string, system: string, content: any[], effort: 'low' | 'medium' | 'high', maxTokens = 16000): Promise<string> {
+  const res: any = await client(apiKey).beta.messages.create({
+    model: MODEL,
+    max_tokens: maxTokens,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort },
+    system,
+    messages: [{ role: 'user', content }],
+  } as any);
+  if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
+  return (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
+}
+
+/** ترجمة نص ملاحظة موقع إنشائي */
+export async function translate(apiKey: string, text: string, target: 'en' | 'ur'): Promise<string> {
+  const lang = target === 'en' ? 'English' : 'Urdu (اردو script)';
+  return ask(apiKey,
+    `You translate construction site inspection notes (snag list items) written by a site supervisor in Saudi Arabia. Translate into clear, professional ${lang} suitable for contractors and workers. Keep unit codes (like Q-C05-03, Zone 3) unchanged. Reply with the translation only.`,
+    [{ type: 'text', text }], 'low', 4000);
+}
+
+/** تحسين صياغة الملاحظة بالعربي */
+export async function polishArabic(apiKey: string, text: string): Promise<string> {
+  return ask(apiKey,
+    'أعد صياغة ملاحظة الإشراف الميداني التالية بلغة عربية مهنية واضحة ومختصرة مناسبة لقائمة الملاحظات (Snag List)، بدون إضافة معلومات جديدة. أرجع النص فقط.',
+    [{ type: 'text', text }], 'low', 4000);
+}
+
+function b64ToBytes(b64: string) {
+  const bin = global.atob ? global.atob(b64) : Buffer.from(b64, 'base64').toString('binary');
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** تحويل الملف إلى محتوى يفهمه النموذج */
+export async function docToContent(doc: DocFile): Promise<any[]> {
+  const name = doc.name.toLowerCase();
+  const b64 = await FS.readAsStringAsync(doc.uri, { encoding: FS.EncodingType.Base64 });
+  if (name.endsWith('.pdf') || doc.mime === 'application/pdf') {
+    return [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 }, title: doc.name }];
+  }
+  if (/\.(jpe?g|png|webp|gif)$/.test(name)) {
+    const mt = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
+    return [{ type: 'image', source: { type: 'base64', media_type: mt, data: b64 } }];
+  }
+  if (/\.(xlsx|xls|xlsm|csv)$/.test(name)) {
+    const wb = XLSX.read(b64, { type: 'base64' });
+    const parts = wb.SheetNames.map(sn => `### ورقة: ${sn}\n` + XLSX.utils.sheet_to_csv(wb.Sheets[sn]));
+    return [{ type: 'text', text: `محتوى ملف Excel "${doc.name}":\n` + parts.join('\n\n') }];
+  }
+  if (name.endsWith('.docx')) {
+    const zip = await JSZip.loadAsync(b64ToBytes(b64));
+    const xml = (await zip.file('word/document.xml')?.async('string')) || '';
+    const text = xml.replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, '\t').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    return [{ type: 'text', text: `محتوى ملف Word "${doc.name}":\n` + text }];
+  }
+  const text = await FS.readAsStringAsync(doc.uri);
+  return [{ type: 'text', text: `محتوى الملف "${doc.name}":\n` + text }];
+}
+
+const SYS = `أنت مساعد ذكي لمشرف موقع إنشائي في مشروع "على خطاه" بمنطقة القاحة. الموقع مقسم إلى زونات (1، 2، 3 الملكية، 4، QC المنطقة التجارية والمرافق العامة) ومرافق خارج حدود السايت (مواقف الباصات وشركة الوثبة). تقرأ الملفات المرفوعة (مخططات، تقارير، سناق لست، عقود) وتجيب بالعربي بشكل عملي ومنظم ومختصر.`;
+
+export async function analyzeDocs(apiKey: string, docs: DocFile[], question: string): Promise<string> {
+  const content: any[] = [];
+  for (const d of docs) content.push(...(await docToContent(d)));
+  content.push({ type: 'text', text: question || 'لخّص هذه الملفات، واستخرج أهم الملاحظات والمخاطر والمهام المطلوبة ومن المسؤول عنها، ورتبها حسب الأولوية.' });
+  return ask(apiKey, SYS, content, 'medium');
+}
+
+export interface ExtractedNote { location: string; company: string; textAr: string; textEn: string; priority: 'low' | 'medium' | 'high'; status: 'open' | 'closed' | 'commented' }
+
+/** استخراج ملاحظات (سناق لست) من الملفات كقائمة جاهزة للإضافة */
+export async function extractNotes(apiKey: string, docs: DocFile[]): Promise<ExtractedNote[]> {
+  const content: any[] = [];
+  for (const d of docs) content.push(...(await docToContent(d)));
+  content.push({ type: 'text', text: 'استخرج كل الملاحظات / البنود المطلوب معالجتها من هذه الملفات. أرجع JSON فقط.' });
+  const res: any = await client(apiKey).beta.messages.create({
+    model: MODEL,
+    max_tokens: 32000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: {
+      effort: 'medium',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object', additionalProperties: false, required: ['notes'],
+          properties: {
+            notes: {
+              type: 'array', items: {
+                type: 'object', additionalProperties: false,
+                required: ['location', 'company', 'textAr', 'textEn', 'priority', 'status'],
+                properties: {
+                  location: { type: 'string' }, company: { type: 'string' }, textAr: { type: 'string' }, textEn: { type: 'string' },
+                  priority: { type: 'string', enum: ['low', 'medium', 'high'] }, status: { type: 'string', enum: ['open', 'closed', 'commented'] },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    system: SYS,
+    messages: [{ role: 'user', content }],
+  } as any);
+  if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
+  const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  return JSON.parse(txt).notes || [];
+}
