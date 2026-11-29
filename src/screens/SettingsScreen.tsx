@@ -5,13 +5,13 @@ import * as FS from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import { useStore, EXPORT_DIR } from '../store';
 import { Btn, Row, Chip, Field, H, s, Muted, Card, C } from '../ui';
-import { StampOverlay } from '../stamp';
-import { StampSettings, Settings } from '../types';
-import { placePath, fmtDate } from '../util';
+import { StampOverlay, stampLogos } from '../stamp';
+import { StampSettings, Settings, StampLogo } from '../types';
+import { placePath, fmtDate, uid } from '../util';
 import { shareFile } from '../exporter';
 import { checkUpdate, downloadAndInstall, currentBuild } from '../updater';
 
-const COLORS = ['#000000', '#ffffff', '#7a4b1f', '#1c3d5a', '#2b8a3e', '#c92a2a', '#f08c00'];
+const COLORS = ['#000000', '#ffffff', '#7a4b1f', '#1c3d5a', '#2b8a3e', '#c92a2a', '#f08c00', '#495057', '#1971c2', '#e8d5b5'];
 
 function Stepper({ label, value, onChange, step, min, max, fmt }: { label: string; value: number; onChange: (v: number) => void; step: number; min: number; max: number; fmt?: (v: number) => string }) {
   return (
@@ -32,13 +32,31 @@ export default function SettingsScreen() {
   const setS = (p: Partial<Settings>) => update(d => ({ ...d, settings: { ...d.settings, ...p } }));
   const setSt = (p: Partial<StampSettings>) => update(d => ({ ...d, settings: { ...d.settings, stamp: { ...d.settings.stamp, ...p } } }));
   const [showKey, setShowKey] = useState(false);
+  const [hexBg, setHexBg] = useState(st.bgColor);
+  const [hexTx, setHexTx] = useState(st.textColor);
+  const applyHex = (v: string, k: 'bgColor' | 'textColor') => {
+    const h = v.trim().startsWith('#') ? v.trim() : '#' + v.trim();
+    if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(h)) return Alert.alert('لون غير صحيح', 'اكتب اللون مثل #1c3d5a');
+    setSt({ [k]: h } as any);
+  };
 
-  const pickLogo = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+  const logos = stampLogos(st);
+  const setLogos = (l: StampLogo[]) => setSt({ logos: l, logoUri: null });
+  const addLogos = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsMultipleSelection: true, selectionLimit: 6 });
     if (r.canceled) return;
-    const dest = FS.documentDirectory + 'logo_' + Date.now() + '.png';
-    await FS.copyAsync({ from: r.assets[0].uri, to: dest });
-    setSt({ logoUri: dest, showLogo: true });
+    const added: StampLogo[] = [];
+    for (const a of r.assets) {
+      const id = uid();
+      const dest = FS.documentDirectory + 'logo_' + id + '.png';
+      await FS.copyAsync({ from: a.uri, to: dest });
+      added.push({ id, uri: dest, scale: 1 });
+    }
+    setSt({ logos: [...logos, ...added], logoUri: null, showLogo: true });
+  };
+  const moveLogo = (i: number, dir: -1 | 1) => {
+    const j = i + dir; if (j < 0 || j >= logos.length) return;
+    const l = [...logos]; [l[i], l[j]] = [l[j], l[i]]; setLogos(l);
   };
 
   const backup = async () => {
@@ -71,13 +89,44 @@ export default function SettingsScreen() {
       </View>
       <Row style={{ justifyContent: 'space-between' }}><Text>تفعيل الختم</Text><Switch value={st.enabled} onValueChange={v => setSt({ enabled: v })} /></Row>
       <Card>
-        <Row>
-          {st.logoUri ? <Image source={{ uri: st.logoUri }} style={{ width: 60, height: 60, resizeMode: 'contain' }} /> : <Muted>لا يوجد شعار</Muted>}
-          <Btn small title={st.logoUri ? 'تغيير الشعار' : 'رفع شعار / ختم'} onPress={pickLogo} />
-          {st.logoUri && <Btn small kind="ghost" title="إزالة" onPress={() => setSt({ logoUri: null })} />}
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text style={{ fontWeight: '700' }}>الشعارات ({logos.length})</Text>
+          <Btn small title="+ إضافة شعار" onPress={addLogos} />
         </Row>
-        <Muted>يفضّل صورة PNG بخلفية شفافة</Muted>
+        {logos.length === 0 && <Muted>لا يوجد شعار. تقدر تضيف أكثر من شعار (مثلاً شعار الجهة وشعار الشركة).</Muted>}
+        {logos.map((l, i) => (
+          <Row key={l.id} style={{ marginTop: 8, flexWrap: 'nowrap' }}>
+            <Image source={{ uri: l.uri }} style={{ width: 48, height: 48, resizeMode: 'contain', backgroundColor: '#eee', borderRadius: 6 }} />
+            <Btn small kind="light" title="−" onPress={() => setLogos(logos.map(x => x.id === l.id ? { ...x, scale: Math.max(0.3, +(x.scale - 0.1).toFixed(2)) } : x))} />
+            <Text style={{ width: 44, textAlign: 'center' }}>{Math.round(l.scale * 100)}%</Text>
+            <Btn small kind="light" title="+" onPress={() => setLogos(logos.map(x => x.id === l.id ? { ...x, scale: Math.min(3, +(x.scale + 0.1).toFixed(2)) } : x))} />
+            <Btn small kind="light" title="▶" onPress={() => moveLogo(i, -1)} />
+            <Btn small kind="light" title="◀" onPress={() => moveLogo(i, 1)} />
+            <Btn small kind="ghost" title="حذف" onPress={() => setLogos(logos.filter(x => x.id !== l.id))} />
+          </Row>
+        ))}
+        <Muted style={{ marginTop: 6 }}>يفضّل صور PNG بخلفية شفافة. الأسهم ترتّب الشعارات.</Muted>
       </Card>
+      <Text style={s.label}>مكان الشعارات</Text>
+      <Row style={{ marginBottom: 8 }}>
+        <Chip label="يمين النص" active={(st.logoSide || 'start') === 'start'} onPress={() => setSt({ logoSide: 'start' })} />
+        <Chip label="يسار النص" active={st.logoSide === 'end'} onPress={() => setSt({ logoSide: 'end' })} />
+      </Row>
+      <Text style={s.label}>محاذاة النص</Text>
+      <Row style={{ marginBottom: 8 }}>
+        <Chip label="يمين" active={(st.textAlign || 'right') === 'right'} onPress={() => setSt({ textAlign: 'right' })} />
+        <Chip label="وسط" active={st.textAlign === 'center'} onPress={() => setSt({ textAlign: 'center' })} />
+        <Chip label="يسار" active={st.textAlign === 'left'} onPress={() => setSt({ textAlign: 'left' })} />
+      </Row>
+      <Text style={s.label}>شكل الختم</Text>
+      <Row style={{ marginBottom: 8 }}>
+        <Chip label="شريط بعرض الصورة" active={!st.floating} onPress={() => setSt({ floating: false })} />
+        <Chip label="بطاقة بحواف دائرية" active={!!st.floating} onPress={() => setSt({ floating: true })} />
+      </Row>
+      {st.floating && <>
+        <Stepper label="استدارة الحواف" value={st.cornerRadius ?? 12} step={2} min={0} max={30} onChange={v => setSt({ cornerRadius: v })} />
+        <Stepper label="البعد عن الحافة" value={st.margin ?? 12} step={2} min={0} max={40} onChange={v => setSt({ margin: v })} />
+      </>}
       <Text style={s.label}>نوع الخط</Text>
       <Row style={{ marginBottom: 8 }}>
         {[['sans-serif', 'عادي'], ['sans-serif-medium', 'متوسط'], ['sans-serif-condensed', 'مضغوط'], ['serif', 'نسخ'], ['sans-serif-light', 'رفيع']].map(([f, l]) => (
@@ -94,7 +143,9 @@ export default function SettingsScreen() {
         <Chip label="أعلى الصورة" active={st.position === 'top'} onPress={() => setSt({ position: 'top' })} />
       </Row>
       <Stepper label="حجم الخط" value={st.fontScale} step={0.1} min={0.5} max={2} onChange={v => setSt({ fontScale: v })} fmt={v => Math.round(v * 100) + '%'} />
-      <Stepper label="حجم الشعار" value={st.logoScale} step={0.1} min={0.4} max={2.5} onChange={v => setSt({ logoScale: v })} fmt={v => Math.round(v * 100) + '%'} />
+      <Stepper label="حجم السطر الأول" value={st.titleScale ?? 1.1} step={0.1} min={1} max={1.8} onChange={v => setSt({ titleScale: v })} fmt={v => Math.round(v * 100) + '%'} />
+      <Stepper label="حجم كل الشعارات" value={st.logoScale} step={0.1} min={0.4} max={2.5} onChange={v => setSt({ logoScale: v })} fmt={v => Math.round(v * 100) + '%'} />
+      <Stepper label="شفافية الشعارات" value={st.logoOpacity ?? 1} step={0.1} min={0.2} max={1} onChange={v => setSt({ logoOpacity: v })} fmt={v => Math.round(v * 100) + '%'} />
       <Stepper label="شفافية الخلفية" value={st.bgOpacity} step={0.1} min={0} max={1} onChange={v => setSt({ bgOpacity: v })} fmt={v => Math.round(v * 100) + '%'} />
       <Text style={s.label}>لون الخلفية</Text>
       <Row style={{ marginBottom: 8 }}>{COLORS.map(c => <Chip key={c} label={c === st.bgColor ? '✓' : ' '} active={c === st.bgColor} color={c} onPress={() => setSt({ bgColor: c })} />)}</Row>
@@ -108,8 +159,17 @@ export default function SettingsScreen() {
         <Chip label="التاريخ" active={st.showDate} onPress={() => setSt({ showDate: !st.showDate })} />
         <Chip label="الوقت" active={st.showTime} onPress={() => setSt({ showTime: !st.showTime })} />
         <Chip label="الإحداثيات" active={st.showCoords} onPress={() => setSt({ showCoords: !st.showCoords })} />
+        <Chip label="دقة GPS (±م)" active={st.showAccuracy !== false} onPress={() => setSt({ showAccuracy: st.showAccuracy === false })} />
+        <Chip label="اسم المشرف" active={st.showSupervisor !== false} onPress={() => setSt({ showSupervisor: st.showSupervisor === false })} />
       </Row>
-      <Field label="نص إضافي في الختم" value={st.customText} onChangeText={t => setSt({ customText: t })} placeholder="مثال: إدارة الإشراف - سيلا" />
+      <Field label="نص إضافي في الختم (كل سطر لحاله)" value={st.customText} onChangeText={t => setSt({ customText: t })} placeholder="مثال: إدارة الإشراف - سيلا" multiline />
+      <Text style={s.label}>لون مخصص (HEX)</Text>
+      <Row style={{ marginBottom: 8, flexWrap: 'nowrap' }}>
+        <Field style={{ width: 110 }} value={hexBg} onChangeText={setHexBg} placeholder="#000000" autoCapitalize="none" />
+        <Btn small kind="light" title="للخلفية" onPress={() => applyHex(hexBg, 'bgColor')} />
+        <Field style={{ width: 110 }} value={hexTx} onChangeText={setHexTx} placeholder="#ffffff" autoCapitalize="none" />
+        <Btn small kind="light" title="للنص" onPress={() => applyHex(hexTx, 'textColor')} />
+      </Row>
 
       <H>الكاميرا</H>
       <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}><Text>حفظ نسخة في معرض الجوال (ألبوم على خطاه)</Text><Switch value={S.saveToGallery} onValueChange={v => setS({ saveToGallery: v })} /></Row>

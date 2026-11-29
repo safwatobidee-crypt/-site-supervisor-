@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Image, useWindowDimensions, StyleSheet, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, Image, useWindowDimensions, StyleSheet, Linking, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as MediaLibrary from 'expo-media-library/legacy';
@@ -13,9 +15,33 @@ import { persistPhoto } from '../photoService';
 import { uid, placePath } from '../util';
 import { Btn, C } from '../ui';
 
-interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null }
+interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null; stamp: boolean; fromGallery?: boolean }
 
-export default function CameraScreen({ navigation }: any) {
+/** يقرأ قيمة GPS من EXIF سواء كانت رقم أو كسور "23/1,25/1,1234/100" */
+function exifCoord(v: any, ref: any): number | undefined {
+  if (v == null) return undefined;
+  let n: number;
+  if (typeof v === 'number') n = v;
+  else if (Array.isArray(v)) n = (+v[0] || 0) + (+v[1] || 0) / 60 + (+v[2] || 0) / 3600;
+  else {
+    const parts = String(v).split(',').map(p => { const [a, b] = p.trim().split('/'); return b ? +a / +b : +a; });
+    if (parts.some(isNaN)) return undefined;
+    n = (parts[0] || 0) + (parts[1] || 0) / 60 + (parts[2] || 0) / 3600;
+  }
+  if (ref === 'S' || ref === 'W') n = -Math.abs(n);
+  return isFinite(n) && n !== 0 ? n : undefined;
+}
+function exifDate(e: any): number | undefined {
+  const v = e?.DateTimeOriginal || e?.DateTimeDigitized || e?.DateTime;
+  const m = v && String(v).match(/(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return undefined;
+  const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+  return isNaN(t) ? undefined : t;
+}
+const imageSize = (uri: string) => new Promise<{ w: number; h: number }>(res => Image.getSize(uri, (w, h) => res({ w, h }), () => res({ w: 0, h: 0 })));
+
+export default function CameraScreen({ navigation, route }: any) {
+  const ins = useSafeAreaInsets();
   const { data, update } = useStore();
   const st = data.settings;
   const focused = useIsFocused();
@@ -70,7 +96,7 @@ export default function CameraScreen({ navigation }: any) {
       const l = loc.current;
       const takenAt = Date.now();
       const p: Pending = {
-        id: uid(), rawUri: pic.uri, w: pic.width, h: pic.height, placeId: st.currentPlaceId,
+        id: uid(), rawUri: pic.uri, w: pic.width, h: pic.height, placeId: st.currentPlaceId, stamp: st.stamp.enabled,
         info: {
           takenAt, lat: l?.coords.latitude, lng: l?.coords.longitude, accuracy: l?.coords.accuracy ?? undefined,
           placeText, project: st.projectName, area: st.areaName, supervisor: st.supervisorName,
@@ -80,6 +106,45 @@ export default function CameraScreen({ navigation }: any) {
     } catch (e: any) { console.warn(e); }
     finally { setBusyShot(false); }
   }, [busyShot, st, placeText]);
+
+  // استيراد صور من معرض الجوال (مع الختم أو بدونه)
+  const importGallery = useCallback(async (withStamp?: boolean) => {
+    if (withStamp === undefined) {
+      if (!st.stamp.enabled) return importGallery(false);
+      Alert.alert('استيراد من المعرض', 'تبغى تضيف الختم على الصور المستوردة؟', [
+        { text: 'إلغاء', style: 'cancel' },
+        { text: 'بدون ختم', onPress: () => importGallery(false) },
+        { text: 'بالختم', onPress: () => importGallery(true) },
+      ]);
+      return;
+    }
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 0, exif: true, quality: 1 });
+    if (r.canceled || !r.assets?.length) return;
+    const items: Pending[] = [];
+    for (const a of r.assets) {
+      let w = a.width, h = a.height;
+      if (!w || !h) ({ w, h } = await imageSize(a.uri));
+      const e: any = a.exif || {};
+      const lat = exifCoord(e.GPSLatitude, e.GPSLatitudeRef);
+      const lng = exifCoord(e.GPSLongitude, e.GPSLongitudeRef);
+      items.push({
+        id: uid(), rawUri: a.uri, w: w || 1080, h: h || 1440, placeId: st.currentPlaceId, stamp: withStamp, fromGallery: true,
+        info: {
+          takenAt: exifDate(e) ?? Date.now(), lat, lng, accuracy: undefined,
+          placeText, project: st.projectName, area: st.areaName, supervisor: st.supervisorName,
+        },
+      });
+    }
+    setQueue(q => [...q, ...items]);
+  }, [st, placeText]);
+
+  // طلب استيراد قادم من شاشة الصور
+  useEffect(() => {
+    if (route?.params?.importGallery) {
+      navigation.setParams({ importGallery: undefined });
+      importGallery();
+    }
+  }, [route?.params?.importGallery]);
 
   // معالجة الصور بالتسلسل: رسم الختم ثم الحفظ مباشرة بدون سؤال
   const current = queue[0];
@@ -93,17 +158,20 @@ export default function CameraScreen({ navigation }: any) {
     if (!current) return;
     let cancelled = false;
     (async () => {
-      await new Promise<void>(res => { imgLoaded.current = res; setTimeout(res, 2500); });
-      await new Promise(r => setTimeout(r, 120));
+      if (current.stamp) {
+        await new Promise<void>(res => { imgLoaded.current = res; setTimeout(res, 2500); });
+        await new Promise(r => setTimeout(r, 120));
+      }
       if (cancelled) return;
       let finalTmp = current.rawUri;
       try {
-        if (st.stamp.enabled) {
+        if (current.stamp) {
           finalTmp = await captureRef(stampRef, { format: 'jpg', quality: 0.9, result: 'tmpfile', width: outW, height: Math.round((outW * current.h) / current.w) });
         }
       } catch (e) { console.warn('stamp failed, saving raw', e); }
       try {
-        const uri = await persistPhoto(finalTmp, current.id, st.saveToGallery);
+        // صورة من المعرض بدون ختم موجودة أصلاً بالمعرض، فلا نكررها
+        const uri = await persistPhoto(finalTmp, current.id, st.saveToGallery && !(current.fromGallery && !current.stamp));
         update(d => ({
           ...d,
           photos: [{ id: current.id, uri, takenAt: current.info.takenAt, lat: current.info.lat, lng: current.info.lng, accuracy: current.info.accuracy, placeId: current.placeId, width: current.w, height: current.h }, ...d.photos],
@@ -137,14 +205,14 @@ export default function CameraScreen({ navigation }: any) {
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       {/* منطقة رسم الختم (خارج الشاشة) */}
-      {current && (
+      {current?.stamp && (
         <View ref={stampRef} collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: viewW, height: viewH, backgroundColor: '#000' }}>
           <Image source={{ uri: current.rawUri }} style={{ width: viewW, height: viewH }} onLoad={onStampImageLoad} />
           <StampOverlay st={st.stamp} info={current.info} width={viewW} />
         </View>
       )}
 
-      {focused && <CameraView ref={cam} style={{ flex: 1 }} facing={facing} flash={flash} animateShutter />}
+      {focused ? <CameraView ref={cam} style={{ flex: 1 }} facing={facing} flash={flash} animateShutter /> : <View style={{ flex: 1 }} />}
 
       {/* معاينة الختم على الشاشة */}
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 110, height: 160 }}>
@@ -152,7 +220,7 @@ export default function CameraScreen({ navigation }: any) {
       </View>
 
       {/* الشريط العلوي */}
-      <View style={styles.top}>
+      <View style={[styles.top, { top: ins.top + 8 }]}>
         <TouchableOpacity onPress={() => setPickPlace(true)} style={styles.placeBtn}>
           <Text style={{ color: '#fff', fontSize: 14 }} numberOfLines={1}>📍 {placeText || 'اختر الموقع (الزون / المرفق)'}</Text>
         </TouchableOpacity>
@@ -165,17 +233,21 @@ export default function CameraScreen({ navigation }: any) {
           {lastUri ? <Image source={{ uri: lastUri }} style={{ width: 54, height: 54, borderRadius: 8 }} /> : <Text style={{ color: '#fff' }}>الصور</Text>}
           {count > 0 && <View style={styles.counter}><Text style={{ color: '#fff', fontSize: 11 }}>{count}</Text></View>}
         </TouchableOpacity>
+        <TouchableOpacity onPress={() => importGallery()} style={styles.side}>
+          <Text style={{ fontSize: 22 }}>🗂</Text>
+          <Text style={styles.sideTxt}>المعرض</Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={shoot} style={styles.shutter} activeOpacity={0.6}>
           <View style={[styles.shutterInner, busyShot && { backgroundColor: '#ccc' }]} />
         </TouchableOpacity>
-        <View style={{ gap: 10, alignItems: 'center' }}>
-          <TouchableOpacity onPress={() => setFlash(f => (f === 'off' ? 'on' : f === 'on' ? 'auto' : 'off'))}>
-            <Text style={{ color: '#fff', fontSize: 13 }}>⚡ {flash === 'off' ? 'إيقاف' : flash === 'on' ? 'تشغيل' : 'تلقائي'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setFacing(f => (f === 'back' ? 'front' : 'back'))}>
-            <Text style={{ color: '#fff', fontSize: 13 }}>🔄 قلب</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity onPress={() => setFlash(f => (f === 'off' ? 'on' : f === 'on' ? 'auto' : 'off'))} style={styles.side}>
+          <Text style={{ fontSize: 22 }}>⚡</Text>
+          <Text style={styles.sideTxt}>{flash === 'off' ? 'إيقاف' : flash === 'on' ? 'تشغيل' : 'تلقائي'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => setFacing(f => (f === 'back' ? 'front' : 'back'))} style={styles.side}>
+          <Text style={{ fontSize: 22 }}>🔄</Text>
+          <Text style={styles.sideTxt}>قلب</Text>
+        </TouchableOpacity>
       </View>
       {queue.length > 0 && <Text style={styles.saving}>جاري الحفظ… ({queue.length})</Text>}
 
@@ -186,7 +258,9 @@ export default function CameraScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  top: { position: 'absolute', top: 40, left: 12, right: 12, alignItems: 'center' },
+  top: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
+  side: { alignItems: 'center', justifyContent: 'center', minWidth: 56, minHeight: 56 },
+  sideTxt: { color: '#fff', fontSize: 11, marginTop: 2 },
   placeBtn: { backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, maxWidth: '100%' },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 110, backgroundColor: 'rgba(0,0,0,0.5)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
   shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },

@@ -22,6 +22,11 @@ async function ensureDirs() {
 
 function migrate(d: any): AppData {
   const seed = buildSeed();
+  const oldStamp = (d.settings || {}).stamp || {};
+  if (oldStamp.logoUri && !(oldStamp.logos || []).length) {
+    oldStamp.logos = [{ id: 'logo1', uri: oldStamp.logoUri, scale: 1 }];
+    oldStamp.logoUri = null;
+  }
   return {
     ...seed,
     ...d,

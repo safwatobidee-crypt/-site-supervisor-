@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, FlatList, Image, TouchableOpacity, useWindowDimensions, Alert, Modal } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store';
 import { Btn, Row, Chip, C, s, Muted } from '../ui';
 import { PlacePicker } from '../PlacePicker';
@@ -10,6 +11,7 @@ import { deletePhotoFile } from '../photoService';
 export default function PhotosScreen({ navigation }: any) {
   const { data, update } = useStore();
   const { width } = useWindowDimensions();
+  const ins = useSafeAreaInsets();
   const [sel, setSel] = useState<string[]>([]);
   const [filterPlace, setFilterPlace] = useState<string | null>(null);
   const [pick, setPick] = useState(false);
@@ -37,6 +39,9 @@ export default function PhotosScreen({ navigation }: any) {
           <Chip label={filterPlace ? '📍 ' + placeShort(data.places, filterPlace) : '📍 كل المواقع'} active={!!filterPlace} onPress={() => (filterPlace ? setFilterPlace(null) : setPick(true))} />
           <Chip label="بدون ملاحظة فقط" active={onlyFree} onPress={() => setOnlyFree(v => !v)} />
           <Muted>{photos.length} صورة</Muted>
+        </Row>
+        <Row>
+          <Btn small kind="light" icon="🗂" title="استيراد من معرض الجوال" onPress={() => navigation.navigate('الكاميرا', { importGallery: Date.now() })} />
         </Row>
         {sel.length > 0 && (
           <Row>
@@ -77,18 +82,18 @@ export default function PhotosScreen({ navigation }: any) {
       />
       <Muted style={{ textAlign: 'center', padding: 4 }}>اضغط مطولاً لتحديد عدة صور</Muted>
 
-      <Modal visible={!!viewing} onRequestClose={() => setView(null)}>
+      <Modal visible={!!viewing} onRequestClose={() => setView(null)} statusBarTranslucent navigationBarTranslucent>
         {viewing && (
-          <View style={{ flex: 1, backgroundColor: '#000' }}>
+          <View style={{ flex: 1, backgroundColor: '#000', paddingTop: ins.top }}>
             <Image source={{ uri: viewing.uri }} style={{ flex: 1, resizeMode: 'contain' }} />
-            <View style={{ padding: 10, backgroundColor: '#111' }}>
+            <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: ins.bottom + 12, backgroundColor: '#111' }}>
               <Text style={{ color: '#fff' }}>{fmtDateTime(viewing.takenAt)} | {fmtCoord(viewing.lat, viewing.lng)}</Text>
               <Text style={{ color: '#ccc' }}>{placePath(data.places, viewing.placeId) || 'بدون موقع'}</Text>
-              <Row style={{ marginTop: 8 }}>
-                <Btn small title="ملاحظة جديدة" onPress={() => { setView(null); navigation.navigate('NoteEdit', { photoIds: [viewing.id] }); }} />
-                <Btn small kind="light" title="مشاركة" onPress={() => shareFile(viewing.uri, 'image/jpeg', 'مشاركة الصورة')} />
-                <Btn small kind="ghost" title="إغلاق" style={{ borderColor: '#fff' }} onPress={() => setView(null)} />
-              </Row>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                <Btn title="ملاحظة جديدة" style={{ flex: 1 }} onPress={() => { setView(null); navigation.navigate('NoteEdit', { photoIds: [viewing.id] }); }} />
+                <Btn title="مشاركة" kind="light" style={{ flex: 1 }} onPress={() => shareFile(viewing.uri, 'image/jpeg', 'مشاركة الصورة')} />
+                <Btn title="إغلاق" kind="light" style={{ flex: 1, backgroundColor: '#333' }} textColor="#fff" onPress={() => setView(null)} />
+              </View>
             </View>
           </View>
         )}

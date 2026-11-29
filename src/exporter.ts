@@ -97,7 +97,8 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
     const ph = d.photos.find(p => p.id === pid);
     if (ph) { const b = await thumbB64(ph.uri); if (b) photoMap[pid] = b; }
   }
-  const logo = S.stamp.logoUri ? await thumbB64(S.stamp.logoUri, 200) : null;
+  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
+  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
 
   if (fmt === 'pdf') {
     const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
@@ -172,7 +173,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const photos: string[] = [];
   for (const pid of wo.photoIds.slice(0, 6)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
-  const logo = S.stamp.logoUri ? await thumbB64(S.stamp.logoUri, 200) : null;
+  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
+  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
   const linked = d.notes.filter(n => wo.noteIds.includes(n.id));
   const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
     body{font-family:sans-serif;font-size:13px;margin:22px} h1{color:#7a4b1f;font-size:20px;margin:0}

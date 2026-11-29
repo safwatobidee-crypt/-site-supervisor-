@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, Modal, ScrollView, TextInputProps, ViewStyle } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, Modal, ScrollView, TextInputProps, ViewStyle, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const C = {
   primary: '#7a4b1f', // بني ترابي يناسب الطابع التراثي
@@ -13,11 +14,11 @@ export const C = {
   ok: '#2b8a3e',
 };
 
-export function Btn({ title, onPress, kind = 'primary', small, disabled, loading, style, icon }: {
-  title: string; onPress?: () => void; kind?: 'primary' | 'ghost' | 'danger' | 'ok' | 'light'; small?: boolean; disabled?: boolean; loading?: boolean; style?: ViewStyle; icon?: string;
+export function Btn({ title, onPress, kind = 'primary', small, disabled, loading, style, icon, textColor }: {
+  title: string; onPress?: () => void; kind?: 'primary' | 'ghost' | 'danger' | 'ok' | 'light'; small?: boolean; disabled?: boolean; loading?: boolean; style?: ViewStyle; icon?: string; textColor?: string;
 }) {
   const bg = { primary: C.primary, ghost: 'transparent', danger: C.danger, ok: C.ok, light: C.primaryLight }[kind];
-  const fg = kind === 'ghost' || kind === 'light' ? C.primary : '#fff';
+  const fg = textColor || (kind === 'ghost' || kind === 'light' ? C.primary : '#fff');
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled || loading}
       style={[s.btn, { backgroundColor: bg, opacity: disabled ? 0.5 : 1, paddingVertical: small ? 7 : 12, borderWidth: kind === 'ghost' ? 1 : 0 }, style]}>
@@ -63,16 +64,21 @@ export function Badge({ label, color }: { label: string; color: string }) {
   return <View style={{ backgroundColor: color, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 }}><Text style={{ color: '#fff', fontSize: 12 }}>{label}</Text></View>;
 }
 
-export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
+export function Sheet({ visible, onClose, title, children, tall }: { visible: boolean; onClose: () => void; title: string; children: React.ReactNode; tall?: boolean }) {
+  const ins = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const avail = height - ins.top - 24;
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent statusBarTranslucent navigationBarTranslucent>
       <View style={s.sheetBg}>
-        <View style={s.sheet}>
+        <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={onClose} />
+        <View style={[s.sheet, { paddingBottom: 14 + ins.bottom }, tall ? { height: avail * 0.85 } : { maxHeight: avail * 0.9 }]}>
+          <View style={s.grip} />
           <Row style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <Text style={s.h}>{title}</Text>
-            <TouchableOpacity onPress={onClose}><Text style={{ fontSize: 22, color: C.muted }}>✕</Text></TouchableOpacity>
+            <TouchableOpacity onPress={onClose} hitSlop={12}><Text style={{ fontSize: 22, color: C.muted }}>✕</Text></TouchableOpacity>
           </Row>
-          <ScrollView keyboardShouldPersistTaps="handled">{children}</ScrollView>
+          <ScrollView style={tall ? { flex: 1 } : undefined} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         </View>
       </View>
     </Modal>
@@ -90,5 +96,6 @@ export const s = StyleSheet.create({
   chip: { borderWidth: 1, borderColor: C.border, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#fff' },
   h: { fontSize: 17, fontWeight: '700', color: C.text, marginBottom: 6 },
   sheetBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  grip: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.border, marginBottom: 8 },
   sheet: { backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 14, maxHeight: '88%' },
 });

@@ -44,7 +44,7 @@ export function PlacePicker({ visible, onClose, onPick, title = 'اختر الم
     : null;
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={title}>
+    <Sheet visible={visible} onClose={onClose} title={title} tall>
       <TextInput value={q} onChangeText={setQ} placeholder="ابحث بالاسم أو الكود مثل Q-C05" placeholderTextColor="#999" style={[s.input, { marginBottom: 8 }]} />
       {allowNone && <TouchableOpacity onPress={() => pick(null)}><Text style={{ padding: 8, color: C.danger }}>بدون موقع</Text></TouchableOpacity>}
       {results

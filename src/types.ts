@@ -92,6 +92,12 @@ export interface DocFile {
 
 export type StampPosition = 'bottom' | 'top';
 
+export interface StampLogo {
+  id: string;
+  uri: string;
+  scale: number; // 0.4 - 2.5
+}
+
 export interface StampSettings {
   enabled: boolean;
   position: StampPosition;
@@ -99,9 +105,19 @@ export interface StampSettings {
   bgOpacity: number; // 0 - 1
   bgColor: string;
   textColor: string;
-  logoUri: string | null;
-  logoScale: number; // 0.5 - 2
+  logoUri: string | null; // قديم: يُنقل تلقائياً إلى logos
+  logos: StampLogo[]; // أكثر من شعار
+  logoScale: number; // حجم عام لكل الشعارات 0.4 - 2.5
+  logoSide: 'start' | 'end'; // الشعارات يمين أو يسار النص
+  logoOpacity: number; // 0.2 - 1
   showLogo: boolean;
+  showAccuracy: boolean;
+  showSupervisor: boolean;
+  textAlign: 'right' | 'center' | 'left';
+  titleScale: number; // حجم السطر الأول نسبة للباقي 1 - 1.8
+  floating: boolean; // ختم كبطاقة بحواف دائرية بدل شريط كامل العرض
+  cornerRadius: number; // 0 - 30
+  margin: number; // بعد الختم عن حافة الصورة 0 - 40
   showCoords: boolean;
   showDate: boolean;
   showTime: boolean;
