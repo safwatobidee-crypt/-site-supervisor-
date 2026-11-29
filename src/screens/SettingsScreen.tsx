@@ -10,6 +10,7 @@ import { StampSettings, Settings, StampLogo } from '../types';
 import { placePath, fmtDate, uid } from '../util';
 import { shareFile } from '../exporter';
 import { checkUpdate, downloadAndInstall, currentBuild } from '../updater';
+import { cleanKey, testKey } from '../ai';
 
 const COLORS = ['#000000', '#ffffff', '#7a4b1f', '#1c3d5a', '#2b8a3e', '#c92a2a', '#f08c00', '#495057', '#1971c2', '#e8d5b5'];
 
@@ -176,8 +177,13 @@ export default function SettingsScreen() {
       <Stepper label="جودة الصورة" value={S.photoQuality} step={0.1} min={0.3} max={1} onChange={v => setS({ photoQuality: v })} fmt={v => Math.round(v * 100) + '%'} />
 
       <H>الذكاء الاصطناعي (الترجمة وقراءة الملفات)</H>
-      <Field label="مفتاح Claude API" value={S.apiKey} onChangeText={t => setS({ apiKey: t.trim() })} secureTextEntry={!showKey} autoCapitalize="none" placeholder="sk-ant-…" />
-      <Row style={{ marginBottom: 6 }}><Btn small kind="ghost" title={showKey ? 'إخفاء' : 'إظهار'} onPress={() => setShowKey(v => !v)} /></Row>
+      <Field label="مفتاح Claude API" value={S.apiKey} onChangeText={t => setS({ apiKey: cleanKey(t) })} secureTextEntry={!showKey} autoCapitalize="none" placeholder="sk-ant-…" />
+      <Row style={{ marginBottom: 6 }}>
+        <Btn small kind="ghost" title={showKey ? 'إخفاء' : 'إظهار'} onPress={() => setShowKey(v => !v)} />
+        <Btn small kind="light" title="اختبار المفتاح" onPress={async () => {
+          try { await testKey(S.apiKey); Alert.alert('تمام ✓', 'المفتاح شغال'); } catch (e: any) { Alert.alert('خطأ', e.message); }
+        }} />
+      </Row>
       <Muted>تحصل عليه من console.anthropic.com ← API Keys. المفتاح يُحفظ في جوالك فقط.</Muted>
 
       <H>{'\n'}النسخ الاحتياطي</H>

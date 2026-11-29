@@ -6,9 +6,33 @@ import { DocFile } from './types';
 
 const MODEL = 'claude-opus-5-5';
 
+/** ينظف المفتاح من المسافات والرموز المخفية (مثل علامات الاتجاه RTL) اللي تنضاف عند النسخ واللصق */
+export function cleanKey(raw: string): string {
+  return (raw || '').replace(/[^A-Za-z0-9_-]/g, '');
+}
+
 function client(apiKey: string) {
-  if (!apiKey) throw new Error('أضف مفتاح Claude API من الإعدادات أولاً');
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+  const key = cleanKey(apiKey);
+  if (!key) throw new Error('أضف مفتاح Claude API من الإعدادات أولاً');
+  if (!key.startsWith('sk-ant-')) throw new Error('المفتاح غير صحيح: لازم يبدأ بـ sk-ant- . انسخه كامل من console.anthropic.com ← API Keys');
+  return new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+}
+
+/** يحول أخطاء الـ API لرسائل عربية واضحة */
+function friendly(e: any): Error {
+  const st = e?.status;
+  if (st === 401) return new Error('مفتاح Claude API غير صالح أو ملغى.\nأنشئ مفتاح جديد من console.anthropic.com ← API Keys والصقه في الإعدادات، ثم اضغط "اختبار المفتاح".');
+  if (st === 403) return new Error('المفتاح ما عنده صلاحية لهذا الطلب. تأكد من الحساب في console.anthropic.com');
+  if (st === 400 && /credit|balance|billing/i.test(e?.message || '')) return new Error('رصيد حساب Claude API خلص. اشحن الرصيد من console.anthropic.com ← Billing');
+  if (st === 429) return new Error('طلبات كثيرة بنفس الوقت، جرّب بعد دقيقة');
+  if (st === 529 || st === 503) return new Error('خدمة Claude مزدحمة الحين، جرّب بعد شوي');
+  if (!st && /network|fetch|connection/i.test(e?.message || '')) return new Error('ما فيه اتصال بالإنترنت');
+  return e instanceof Error ? e : new Error(String(e));
+}
+
+/** اختبار المفتاح بطلب خفيف */
+export async function testKey(apiKey: string): Promise<void> {
+  try { await client(apiKey).models.list({ limit: 1 } as any); } catch (e) { throw friendly(e); }
 }
 
 async function ask(apiKey: string, system: string, content: any[], effort: 'low' | 'medium' | 'high', maxTokens = 16000): Promise<string> {
@@ -20,7 +44,7 @@ async function ask(apiKey: string, system: string, content: any[], effort: 'low'
     output_config: { effort },
     system,
     messages: [{ role: 'user', content }],
-  } as any);
+  } as any).catch((e: any) => { throw friendly(e); });
   if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
   return (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
 }
@@ -117,7 +141,7 @@ export async function extractNotes(apiKey: string, docs: DocFile[]): Promise<Ext
     },
     system: SYS,
     messages: [{ role: 'user', content }],
-  } as any);
+  } as any).catch((e: any) => { throw friendly(e); });
   if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
   const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
   return JSON.parse(txt).notes || [];
