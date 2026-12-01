@@ -12,6 +12,7 @@ import { UpdateBanner } from './src/UpdateBanner';
 import { LightFixHost } from './src/lightFix';
 import FeaturesScreen from './src/screens/FeaturesScreen';
 import ShareScreen from './src/screens/ShareScreen';
+import ExcelWorkScreen from './src/screens/ExcelWorkScreen';
 import { feat, allOff } from './src/features';
 import TemplatesScreen from './src/screens/TemplatesScreen';
 import DailyReportScreen from './src/screens/DailyReportScreen';
@@ -91,6 +92,7 @@ function Root() {
  <Stack.Screen name="Templates" component={TemplatesScreen} options={{ title: 'تنسيق التقارير وفريق العمل' }} />
         <Stack.Screen name="Daily" component={DailyReportScreen} options={{ title: 'التقرير اليومي' }} />
         <Stack.Screen name="Features" component={FeaturesScreen} options={{ title: 'المزايا' }} />
+        <Stack.Screen name="ExcelWork" component={ExcelWorkScreen} options={{ title: 'مساحة Excel' }} />
         <Stack.Screen name="Share" component={ShareScreen} options={{ title: 'المشاركة والنسخة الاحتياطية' }} />
         <Stack.Screen name="Docs" component={DocsScreen} options={{ title: 'الملفات والذكاء الاصطناعي' }} />
       </Stack.Navigator>

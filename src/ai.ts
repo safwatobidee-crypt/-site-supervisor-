@@ -24,7 +24,13 @@ function friendly(e: any): Error {
   if (st === 401) return new Error('مفتاح Claude API غير صالح أو ملغى.\nأنشئ مفتاح جديد من console.anthropic.com ← API Keys والصقه في الإعدادات، ثم اضغط "اختبار المفتاح".');
   if (st === 403) return new Error('المفتاح ما عنده صلاحية لهذا الطلب. تأكد من الحساب في console.anthropic.com');
   if (st === 400 && /credit|balance|billing/i.test(e?.message || '')) return new Error('رصيد حساب Claude API خلص. اشحن الرصيد من console.anthropic.com ← Billing');
-  if (st === 429) return new Error('طلبات كثيرة بنفس الوقت، جرّب بعد دقيقة');
+  if (st === 429) {
+    const msg = String(e?.error?.error?.message || e?.message || '');
+    const lim = (msg.match(/rate limit of ([\d,]+) input tokens per minute/i) || [])[1];
+    if (/input tokens per minute/i.test(msg)) return new Error(`الملف أكبر من حد مفتاحك${lim ? ` (${lim} توكن بالدقيقة)` : ''}.\nقلّل البيانات: اختر الأعمدة المهمة أو فلتر الصفوف قبل الأمر، أو قسّم الملف. وتقدر ترفع الحد من console.anthropic.com ← Limits.`);
+    if (/output tokens per minute/i.test(msg)) return new Error('النتيجة المطلوبة كبيرة على حد مفتاحك بالدقيقة. اطلب جزء أصغر أو جرّب بعد دقيقة.');
+    return new Error('وصلت حد الطلبات بالدقيقة لمفتاحك، جرّب بعد دقيقة.');
+  }
   if (st === 529 || st === 503) return new Error('خدمة Claude مزدحمة الحين، جرّب بعد شوي');
   if (!st && /network|fetch|connection/i.test(e?.message || '')) return new Error('ما فيه اتصال بالإنترنت');
   return e instanceof Error ? e : new Error(String(e));
@@ -83,9 +89,11 @@ export async function docToContent(doc: DocFile): Promise<any[]> {
     return [{ type: 'image', source: { type: 'base64', media_type: mt, data: b64 } }];
   }
   if (/\.(xlsx|xls|xlsm|csv)$/.test(name)) {
-    const wb = XLSX.read(b64, { type: 'base64' });
-    const parts = wb.SheetNames.map(sn => `### ورقة: ${sn}\n` + XLSX.utils.sheet_to_csv(wb.Sheets[sn]));
-    return [{ type: 'text', text: `محتوى ملف Excel "${doc.name}":\n` + parts.join('\n\n') }];
+    const wb = XLSX.read(b64, { type: 'base64', dense: true, cellStyles: false, cellHTML: false } as any);
+    const parts = wb.SheetNames.map(sn => `### ورقة: ${sn}\n` + compactSheet(wb.Sheets[sn]));
+    let text = parts.join('\n\n');
+    if (text.length > 150000) text = text.slice(0, 150000) + '\n…(باقي الملف ما انرسل لأنه كبير. افتحه في "مساحة Excel" وفلتره)';
+    return [{ type: 'text', text: `محتوى ملف Excel "${doc.name}":\n` + text }];
   }
   if (name.endsWith('.docx')) {
     const zip = await JSZip.loadAsync(b64ToBytes(b64));
@@ -95,6 +103,14 @@ export async function docToContent(doc: DocFile): Promise<any[]> {
   }
   const text = await FS.readAsStringAsync(doc.uri);
   return [{ type: 'text', text: `محتوى الملف "${doc.name}":\n` + text }];
+}
+
+/** نص مختصر للورقة: بدون الصفوف والأعمدة الفاضية (كانت ترسل آلاف الفواصل الفاضية وتكسر حد المفتاح) */
+export function compactSheet(ws: XLSX.WorkSheet): string {
+  const m: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+  const rows = m.map(r => r.map(c => String(c ?? '').replace(/\s+/g, ' ').trim().slice(0, 400))).filter(r => r.some(Boolean));
+  const width = rows.reduce((w, r) => { let n = r.length; while (n && !r[n - 1]) n--; return Math.max(w, n); }, 0);
+  return rows.map(r => r.slice(0, width).join(' | ')).join('\n');
 }
 
 const SYS = `أنت مساعد ذكي لمشرف موقع إنشائي في مشروع "على خطاه" بمنطقة القاحة. الموقع مقسم إلى زونات (1، 2، 3 الملكية، 4، QC المنطقة التجارية والمرافق العامة) ومرافق خارج حدود السايت (مواقف الباصات وشركة الوثبة). تقرأ الملفات المرفوعة (مخططات، تقارير، سناق لست، عقود) وتجيب بالعربي بشكل عملي ومنظم ومختصر.`;
@@ -202,12 +218,12 @@ ${csv}
 }
 
 /** تحليل ملف السناق لست وكتابة تقرير حسب أمر المستخدم */
-export async function sheetReport(apiKey: string, fileName: string, csv: string, command: string): Promise<string> {
+export async function sheetReport(apiKey: string, fileName: string, csv: string, command: string, effort: 'low' | 'medium' = 'medium'): Promise<string> {
   return ask(apiKey, SYS + '\nاكتب التقرير بتنسيق Markdown بسيط (عناوين #، نقاط -، **عريض**). لا تستخدم جداول معقدة.', [{ type: 'text', text:
 `ملف السناق لست "${fileName}":
 ${csv}
 
-المطلوب: ${command || 'اعمل تقرير شامل: ملخص الأرقام، التوزيع حسب الموقع والشركة والحالة، أهم الملاحظات العالية الأولوية، والتوصيات.'}` }], 'medium', 32000);
+المطلوب: ${command || 'اعمل تقرير شامل: ملخص الأرقام، التوزيع حسب الموقع والشركة والحالة، أهم الملاحظات العالية الأولوية، والتوصيات.'}` }], effort, 32000);
 }
 
 /** ترجمة مجموعة نصوص دفعة وحدة (أسرع وأرخص من وحدة وحدة) */
@@ -228,4 +244,45 @@ export async function translateBatch(apiKey: string, texts: string[], target: 'a
     chunk.forEach((t, j) => out.push(items[j] ?? t));
   }
   return out;
+}
+
+export interface VersionPlan { name: string; summary: string; rows: number[]; columns: { name: string; source: string; values: string[] }[] }
+
+/**
+ * أمر على جدول: النموذج يرجع أرقام الصفوف المطلوبة وترتيبها والأعمدة (من الأصل أو أعمدة جديدة بقيمها)
+ * بدل ما يعيد كتابة الجدول كامل، فالرد سريع حتى مع الجداول الكبيرة.
+ */
+export async function versionCommand(apiKey: string, table: string, columns: string[], command: string): Promise<VersionPlan> {
+  const res: any = await client(apiKey).beta.messages.create({
+    model: MODEL, max_tokens: 32000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: {
+      effort: 'low',
+      format: { type: 'json_schema', schema: {
+        type: 'object', additionalProperties: false, required: ['name', 'summary', 'rows', 'columns'],
+        properties: {
+          name: { type: 'string' }, summary: { type: 'string' },
+          rows: { type: 'array', items: { type: 'integer' } },
+          columns: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'source', 'values'], properties: {
+            name: { type: 'string' }, source: { type: 'string' }, values: { type: 'array', items: { type: 'string' } },
+          } } },
+        },
+      } },
+    },
+    system: SYS + `\nتشتغل على جدول. كل سطر يبدأ برقم الصف ROW. نفّذ أمر المستخدم وأرجع:
+- rows: أرقام الصفوف (ROW) المطلوبة بالترتيب المطلوب (للفلترة والترتيب).
+- columns: الأعمدة بالترتيب. لعمود موجود حط اسمه في source و values فاضية []. لعمود جديد أو معدّل (ترجمة، تصنيف، تلخيص، دمج) خل source فاضي "" وحط values بنفس عدد rows وترتيبها.
+- name: اسم قصير للنسخة. summary: جملة عن اللي سويته.
+لا تعيد كتابة أعمدة موجودة بدون داعي.`,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `الأعمدة: ${columns.join(' | ')}\n\n${table}\n\nالأمر: ${command}` }] }],
+  } as any).catch((e: any) => { throw friendly(e); });
+  if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
+  if (res.stop_reason === 'max_tokens') throw new Error('النتيجة كبيرة. فلتر الصفوف أو اطلب أعمدة جديدة أقل.');
+  const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  return JSON.parse(txt);
+}
+
+/** مقارنة جدولين (نسختين أو ملفين) */
+export async function compareTables(apiKey: string, aName: string, a: string, bName: string, b: string, command: string): Promise<string> {
+  return ask(apiKey, SYS + '\nاكتب بتنسيق Markdown بسيط (عناوين #، نقاط -، **عريض**).', [{ type: 'text', text:
+`الجدول الأول "${aName}":\n${a}\n\nالجدول الثاني "${bName}":\n${b}\n\nالمطلوب: ${command || 'قارن بين الجدولين: وش اللي انضاف، وش اللي انحذف، وش اللي تغيّر (الحالة، الموقع، الوصف)، مع أرقام، ثم الخلاصة.'}` }], 'low', 16000);
 }

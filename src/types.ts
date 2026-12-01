@@ -224,6 +224,14 @@ export interface Settings {
   features?: Record<string, boolean>; // مفاتيح تشغيل/إطفاء المزايا
 }
 
+/** نسخة من جدول Excel (نتيجة فلترة أو أمر ذكاء اصطناعي)، كل صف يعرف صفوف الأصل حتى نجيب صوره */
+export interface SheetVersion {
+  id: string; name: string; docId: string; sheet: string; createdAt: number;
+  columns: string[];
+  rows: { cells: string[]; src: number[] }[]; // src = أرقام الصفوف في الأصل
+  command?: string; summary?: string; parentId?: string;
+}
+
 export interface AppData {
   version: number;
   places: Place[];
@@ -232,6 +240,7 @@ export interface AppData {
   notes: Note[];
   workOrders: WorkOrder[];
   docs: DocFile[];
+  versions?: SheetVersion[];
   settings: Settings;
   counters: { note: number; workOrder: number };
 }

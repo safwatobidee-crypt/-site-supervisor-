@@ -29,6 +29,7 @@ export default function DocsScreen({ navigation }: any) {
     }
     update(d => ({ ...d, docs: [...docs, ...d.docs] }));
     setSel(docs.map(d => d.id));
+    if (docs.length === 1 && /\.(xlsx|xlsm|xls|csv)$/i.test(docs[0].name)) setTimeout(() => navigation.navigate('ExcelWork', { docId: docs[0].id }), 300);
   };
 
   const chosen = data.docs.filter(d => sel.includes(d.id));
@@ -66,12 +67,15 @@ export default function DocsScreen({ navigation }: any) {
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Muted>ارفع ملفات PDF أو Excel أو Word أو صور (مخططات، تقارير، سناق لست…)، والذكاء الاصطناعي يقرأها ويحللها ويجاوب على أسئلتك أو يحولها لملاحظات.</Muted>
+      <Muted style={{ marginTop: 4, color: C.primary }}>ملفات Excel تنفتح في "مساحة Excel": مع صورها، وتطلع منها نسخ، وتقارن، وتصدّر، وتحولها لملاحظات وأوامر عمل.</Muted>
       <Btn title="رفع ملفات" icon="📎" onPress={add} style={{ marginVertical: 10 }} />
       {data.docs.map(d => {
         const on = sel.includes(d.id);
+        const isXls = /\.(xlsx|xlsm|xls|csv)$/i.test(d.name);
         return (
           <Card key={d.id} onPress={() => setSel(x => (on ? x.filter(i => i !== d.id) : [...x, d.id]))} style={on ? { borderColor: C.primary, borderWidth: 2 } : undefined}>
             <Text style={{ fontWeight: '600' }}>{on ? '☑ ' : '☐ '}{d.name}</Text>
+            {isXls && <Btn small title="📊 فتح في مساحة Excel (صور، فلترة، نسخ، مقارنة، تحويل)" onPress={() => navigation.navigate('ExcelWork', { docId: d.id })} style={{ marginVertical: 6 }} />}
             <Muted>{fmtDateTime(d.addedAt)}{d.size ? ` • ${(d.size / 1024 / 1024).toFixed(1)} MB` : ''}{d.analysis ? ' • تم تحليله' : ''}</Muted>
             {on && (
               <Row style={{ marginTop: 6 }}>

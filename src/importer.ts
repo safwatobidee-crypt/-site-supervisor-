@@ -151,16 +151,16 @@ export async function readSheet(book: OpenBook, sheet?: string): Promise<ParsedS
 }
 
 /** حفظ صورة من داخل الإكسل كصورة في التطبيق (مصغرة) */
-export async function saveZipImage(zip: JSZip, path: string, id: string): Promise<string | null> {
+export async function saveZipImage(zip: JSZip, path: string, id: string, destDir: string = PHOTO_DIR, width = 1400): Promise<string | null> {
   try {
     const b64 = await zip.file(path)?.async('base64');
     if (!b64) return null;
     const ext = (path.split('.').pop() || 'jpg').toLowerCase();
     const tmp = FS.cacheDirectory + 'imp_' + id + '.' + ext;
     await FS.writeAsStringAsync(tmp, b64, { encoding: FS.EncodingType.Base64 });
-    const dest = PHOTO_DIR + id + '.jpg';
+    const dest = destDir + id + '.jpg';
     try {
-      const r = await manipulateAsync(tmp, [{ resize: { width: 1400 } }], { compress: 0.7, format: SaveFormat.JPEG });
+      const r = await manipulateAsync(tmp, [{ resize: { width } }], { compress: 0.7, format: SaveFormat.JPEG });
       await FS.moveAsync({ from: r.uri, to: dest });
     } catch { await FS.copyAsync({ from: tmp, to: dest }); }
     FS.deleteAsync(tmp, { idempotent: true }).catch(() => {});
