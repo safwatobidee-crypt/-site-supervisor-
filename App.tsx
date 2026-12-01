@@ -8,6 +8,9 @@ import { StatusBar } from 'expo-status-bar';
 import { StoreProvider, useStore } from './src/store';
 import { C } from './src/ui';
 import { UpdateBanner } from './src/UpdateBanner';
+import { LightFixHost } from './src/lightFix';
+import TemplatesScreen from './src/screens/TemplatesScreen';
+import DailyReportScreen from './src/screens/DailyReportScreen';
 import CameraScreen from './src/screens/CameraScreen';
 import PhotosScreen from './src/screens/PhotosScreen';
 import NotesScreen from './src/screens/NotesScreen';
@@ -53,6 +56,8 @@ function Root() {
         <Stack.Screen name="Places" component={PlacesScreen} options={{ title: 'المواقع والمرافق' }} />
         <Stack.Screen name="Companies" component={CompaniesScreen} options={{ title: 'الشركات' }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'الإعدادات والختم' }} />
+ <Stack.Screen name="Templates" component={TemplatesScreen} options={{ title: 'تنسيق التقارير وفريق العمل' }} />
+        <Stack.Screen name="Daily" component={DailyReportScreen} options={{ title: 'التقرير اليومي' }} />
         <Stack.Screen name="Docs" component={DocsScreen} options={{ title: 'الملفات والذكاء الاصطناعي' }} />
       </Stack.Navigator>
     </NavigationContainer>
@@ -66,6 +71,7 @@ export default function App() {
         <StatusBar style="light" />
         <Root />
         <UpdateBanner />
+        <LightFixHost />
       </StoreProvider>
     </SafeAreaProvider>
   );

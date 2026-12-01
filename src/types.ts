@@ -37,6 +37,7 @@ export interface Photo {
   height?: number;
   by?: 'me' | 'supervisor' | 'import'; // مين صوّرها
   caption?: string;
+  lightFixed?: boolean; // تم فحص/إصلاح الإضاءة
 }
 
 export type NoteStatus = 'open' | 'commented' | 'closed';
@@ -162,6 +163,28 @@ export interface StampSettings {
   shadow: boolean;
 }
 
+export type TplKey = 'notes' | 'workorder' | 'daily' | 'ai';
+
+/** شخص في جدول فريق العمل الثابت (مدير الموقع، المشرفين…) */
+export interface TeamMember { id: string; name: string; title: string; phone?: string }
+
+/** تنسيق تقرير PDF */
+export interface ReportTemplate {
+  logoIds: string[] | 'all' | 'none'; // شعارات الختم اللي تظهر بالترويسة
+  logoLayout: 'spread' | 'start' | 'center'; // توزيع الشعارات
+  logoHeight: number; // 30 - 110
+  color: string; // اللون الرئيسي
+  title: string; // عنوان مخصص (فارغ = حسب نوع التقرير)
+  subtitle: string;
+  showInfo: boolean; // سطر المشروع والتاريخ
+  teamTable: 'none' | 'top' | 'bottom'; // جدول فريق العمل
+  teamIds: string[] | 'all';
+  signatures: boolean; // عمود توقيع بجدول الفريق
+  photoCols: 2 | 3 | 4;
+  footer: string;
+  fontScale: number; // 0.85 - 1.3
+}
+
 export interface Settings {
   supervisorName: string;
   projectName: string;
@@ -171,6 +194,8 @@ export interface Settings {
   photoQuality: number;
   stamp: StampSettings;
   currentPlaceId: string | null;
+  team?: TeamMember[];
+  templates?: Partial<Record<TplKey, Partial<ReportTemplate>>>;
 }
 
 export interface AppData {

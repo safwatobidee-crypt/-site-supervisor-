@@ -1,6 +1,5 @@
 import * as FS from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import * as Print from 'expo-print';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as XLSX from 'xlsx';
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, ImageRun, AlignmentType, HeadingLevel } from 'docx';
@@ -8,6 +7,8 @@ import { Linking } from 'react-native';
 import { AppData, Note, WorkOrder } from './types';
 import { EXPORT_DIR } from './store';
 import { L3, T, trOf, isRtl, safeName } from './i18n';
+import { shellHtml, printPdf } from './reportTemplate';
+import { stampLogos } from './stamp';
 import { placePathEn } from './util';
 import { fmtDate, fmtDateTime, placePath, statusLabel, statusLabelEn, priorityLabel, woTypeLabel, mapsLink, cleanPhone } from './util';
 
@@ -103,21 +104,12 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
     const ph = d.photos.find(p => p.id === pid);
     if (ph) { const b = await thumbB64(ph.uri); if (b) photoMap[pid] = b; }
   }
-  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
-  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
+  const wordLogos: string[] = [];
+  if (fmt === 'docx') for (const l of stampLogos(S.stamp)) { const b = await thumbB64(l.uri, 240); if (b) wordLogos.push(b); }
 
   if (fmt === 'pdf') {
     const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
-    const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
-      body{font-family:sans-serif;font-size:12px;color:#222;margin:18px}
-      .hdr{display:flex;align-items:center;gap:12px;border-bottom:3px solid #7a4b1f;padding-bottom:8px;margin-bottom:10px}
-      .hdr img{height:60px} h1{font-size:18px;margin:0;color:#7a4b1f}
-      .note{border:1px solid #ddd;border-radius:6px;padding:8px;margin-bottom:10px;page-break-inside:avoid}
-      .meta{color:#555;font-size:11px;margin-bottom:4px} .st{display:inline-block;padding:1px 8px;border-radius:8px;color:#fff;font-size:11px}
-      .ph img{width:23%;margin:1%;border-radius:4px} .en{direction:ltr;text-align:left;color:#333} .ur{color:#333}
-    </style></head><body>
-      <div class="hdr">${logo ? `<img src="data:image/jpeg;base64,${logo}"/>` : ''}<div><h1>${esc(title)} - ${esc(S.projectName)}</h1>
-      <div>${esc(S.areaName)} | ${fmtDate(Date.now())} | ${notes.length} ملاحظة${S.supervisorName ? ' | المشرف: ' + esc(S.supervisorName) : ''}</div></div></div>
+    const html = await shellHtml(d, 'notes', { title, subtitle: `${notes.length} ملاحظة${S.supervisorName ? ' | المشرف: ' + S.supervisorName : ''}`, lang: langs[0] === 'en' && !langs.includes('ar') ? 'en' : 'ar', body: `
       ${notes.map(n => `<div class="note">
         <div class="meta"><b>#${n.number}</b> | ${esc(placePath(d.places, n.placeId))} | ${esc(company(d, n.companyId))} | ${fmtDateTime(n.createdAt)}
         <span class="st" style="background:${n.status === 'closed' ? '#2b8a3e' : n.status === 'commented' ? '#1c7ed6' : '#d9480f'}">${statusLabel[n.status]} / ${statusLabelEn[n.status]}</span></div>
@@ -128,18 +120,14 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
         ${n.response ? `<div class="meta">رد الشركة: ${esc(n.response)}</div>` : ''}
         ${n.lat ? `<div class="meta">GPS: <a href="${mapsLink(n.lat, n.lng)}">${n.lat.toFixed(6)}, ${n.lng!.toFixed(6)}</a></div>` : ''}
         <div class="ph">${n.photoIds.filter(p => photoMap[p]).map(p => `<img src="data:image/jpeg;base64,${photoMap[p]}"/>`).join('')}</div>
-      </div>`).join('')}
-    </body></html>`;
-    const { uri } = await Print.printToFileAsync({ html, base64: false });
-    const dest = EXPORT_DIR + outName('pdf');
-    await FS.deleteAsync(dest, { idempotent: true });
-    await FS.moveAsync({ from: uri, to: dest });
+      </div>`).join('')}` });
+    const dest = await printPdf(html, fileBase || fileName('SnagList', 'pdf').replace(/\.pdf$/, ''));
     return dest;
   }
 
   // Word
   const children: any[] = [];
-  if (logo) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: 'jpg', data: b64ToBytes(logo), transformation: { width: 90, height: 90 } })] }));
+  if (wordLogos.length) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: wordLogos.flatMap((b, i) => [...(i ? [new TextRun({ text: '     ' })] : []), new ImageRun({ type: 'jpg', data: b64ToBytes(b), transformation: { width: 80, height: 80 } })]) }));
   children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, bidirectional: true, children: [new TextRun({ text: `${title} - ${S.projectName}`, rightToLeft: true, bold: true })] }));
   children.push(new Paragraph({ alignment: AlignmentType.CENTER, bidirectional: true, children: [new TextRun({ text: `${S.areaName} | ${fmtDate(Date.now())} | ${notes.length}${S.supervisorName ? ' | ' + S.supervisorName : ''}`, rightToLeft: true })] }));
   const cell = (t: string, bold = false) => new TableCell({ children: [new Paragraph({ bidirectional: true, children: [new TextRun({ text: t || '', bold, rightToLeft: true, size: 18 })] })] });
@@ -181,15 +169,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const photos: string[] = [];
   for (const pid of [...wo.photoIds, ...(wo.tasks || []).flatMap(t => t.photoIds)].slice(0, 9)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
-  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
-  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
   const linked = d.notes.filter(n => wo.noteIds.includes(n.id));
-  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
-    body{font-family:sans-serif;font-size:13px;margin:22px} h1{color:#7a4b1f;font-size:20px;margin:0}
-    td{border:1px solid #ccc;padding:6px} table{border-collapse:collapse;width:100%;margin:10px 0} .ph img{width:31%;margin:1%}
-  </style></head><body>
-  <div style="display:flex;gap:12px;align-items:center;border-bottom:3px solid #7a4b1f;padding-bottom:8px">${logo ? `<img style="height:60px" src="data:image/jpeg;base64,${logo}"/>` : ''}
-  <div><h1>أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}</h1><div>${esc(S.projectName)} - ${esc(S.areaName)}</div></div></div>
+  const html = await shellHtml(d, 'workorder', { title: `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`, body: `
   <table>
     <tr><td><b>التاريخ</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>موعد التنفيذ</b></td><td>${esc(wo.dueDate)}</td></tr>
     <tr><td><b>الموقع</b></td><td colspan="3">${esc(placePath(d.places, wo.placeId))}</td></tr>
@@ -199,13 +180,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
     ${linked.length && !(wo.tasks || []).length ? `<tr><td><b>ملاحظات مرتبطة</b></td><td colspan="3">${linked.map(n => `#${n.number}: ${esc(n.textAr)}`).join('<br/>')}</td></tr>` : ''}
   </table>
   <div class="ph">${photos.map(b => `<img src="data:image/jpeg;base64,${b}"/>`).join('')}</div>
-  <p style="margin-top:30px">المشرف: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; التوقيع: ____________</p>
-  </body></html>`;
-  const { uri } = await Print.printToFileAsync({ html });
-  const dest = EXPORT_DIR + safeName(`أمر عمل ${woTypeLabel[wo.type]} ${wo.number} ${fmtDate(Date.now())}`) + '.pdf';
-  await FS.deleteAsync(dest, { idempotent: true });
-  await FS.moveAsync({ from: uri, to: dest });
-  return dest;
+` });
+  return printPdf(html, `أمر عمل ${woTypeLabel[wo.type]} ${wo.number} ${fmtDate(Date.now())}`);
 }
 
 export function workOrderText(d: AppData, wo: WorkOrder) {
@@ -246,8 +222,6 @@ export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xl
   }
 
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
-  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
-  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
   /** الصور مجمعة حسب موقع كل صورة */
   const imgs = async (ids: string[], ex: string[], fallbackPlace: string | null | undefined) => {
     const groups: Record<string, string[]> = {};
@@ -282,29 +256,15 @@ export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xl
       ${mine ? `<div class="lb">${L.myPhotos}</div>${mine}` : ''}
     </div>`;
   }
-  const html = `<!DOCTYPE html><html dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"/><style>
-    body{font-family:sans-serif;font-size:12px;color:#222;margin:18px}
-    .hdr{display:flex;align-items:center;gap:12px;border-bottom:3px solid #7a4b1f;padding-bottom:8px;margin-bottom:10px}.hdr img{height:60px}
-    h1{font-size:18px;margin:0;color:#7a4b1f} table{border-collapse:collapse;width:100%;margin-bottom:10px} td{border:1px solid #ccc;padding:5px}
-    .task{border:1px solid #ddd;border-radius:6px;padding:8px;margin-bottom:10px;page-break-inside:avoid}
-    .th{display:flex;justify-content:space-between;gap:8px}.st{color:#fff;border-radius:8px;padding:1px 8px;font-size:11px;white-space:nowrap}
-    .meta{color:#666;font-size:11px}.lb{color:#7a4b1f;font-weight:bold;margin-top:6px;font-size:11px}.loc{font-size:11px;color:#1c7ed6;margin-top:4px}
-    .ph{display:flex;flex-wrap:wrap}.ph figure{width:31%;margin:1%}.ph img{width:100%;border-radius:4px}.ph figcaption{font-size:9px;color:#777;text-align:center}
-  </style></head><body>
-  <div class="hdr">${logo ? `<img src="data:image/jpeg;base64,${logo}"/>` : ''}<div><h1>${esc(title)}</h1><div>${esc(S.projectName)} - ${esc(S.areaName)} | ${fmtDate(Date.now())}</div></div></div>
+  const html = await shellHtml(d, 'workorder', { title, lang, body: `
   <table>
     <tr><td><b>${L.company}</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>${L.supervisor}</b></td><td>${esc(wo.supervisorName || wo.assigneeName)}</td></tr>
     <tr><td><b>${L.date}</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>${L.progress}</b></td><td>${done} ${L.of} ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
     ${wo.description ? `<tr><td><b>${L.general}</b></td><td colspan="3">${esc(wo.description)}</td></tr>` : ''}
   </table>
   ${body}
-  <p style="margin-top:24px">${L.sign}: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; ${L.signature}: ____________</p>
-  </body></html>`;
-  const { uri } = await Print.printToFileAsync({ html });
-  const dest = EXPORT_DIR + base + '.pdf';
-  await FS.deleteAsync(dest, { idempotent: true });
-  await FS.moveAsync({ from: uri, to: dest });
-  return dest;
+` });
+  return printPdf(html, base);
 }
 
 /** تقرير نصي من الذكاء الاصطناعي إلى PDF */
@@ -319,13 +279,6 @@ export async function exportTextReport(d: AppData, title: string, text: string, 
     if (/^[-*•]\s+/.test(t)) return `<li>${esc(t.replace(/^[-*•]\s+/, '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</li>`;
     return `<p>${esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`;
   }).join('\n');
-  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
-    body{font-family:sans-serif;font-size:13px;margin:22px;line-height:1.6} h1{color:#7a4b1f;font-size:20px;border-bottom:3px solid #7a4b1f;padding-bottom:6px}
-    h2,h3,h4{color:#7a4b1f;margin:12px 0 4px} p{margin:3px 0} li{margin:2px 0} .tr{font-family:monospace;white-space:pre;font-size:11px}
-  </style></head><body><h1>${esc(title)}</h1><div style="color:#666">${esc(d.settings.projectName)} - ${esc(d.settings.areaName)} | ${fmtDate(Date.now())}</div>${lines}</body></html>`;
-  const { uri } = await Print.printToFileAsync({ html });
-  const dest = EXPORT_DIR + safeName(name || title) + '.pdf';
-  await FS.deleteAsync(dest, { idempotent: true });
-  await FS.moveAsync({ from: uri, to: dest });
-  return dest;
+  const html = await shellHtml(d, 'ai', { title, body: lines });
+  return printPdf(html, name || title);
 }

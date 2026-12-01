@@ -352,6 +352,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         <Field label="اسم الملف" value={repName} onChangeText={setRepName} />
         <Muted style={{ marginBottom: 10 }}>المهام والتعليقات تتترجم تلقائياً للغة المختارة، والصور تتجمع حسب موقعها.</Muted>
         <Btn kind="ok" title="إنشاء ومشاركة" icon="📤" onPress={() => report(repFmt)} />
+        <Btn small kind="ghost" style={{ marginTop: 8 }} title="🎨 تعديل التنسيق (الشعارات، جدول الأسماء)" onPress={() => { setRepSheet(false); navigation.navigate('Templates', { key: 'workorder' }); }} />
       </Sheet>
       <PlacePicker visible={!!pick} onClose={() => setPick(null)} allowNone title={pick === 'photos' ? `موقع ${locSel?.size || 0} صورة` : undefined}
         onPick={id => (pick === 'photos' ? assignPlace(id) : pick === 'wo' ? set({ placeId: id }) : pick && setTask(pick, { placeId: id }))} />

@@ -6,7 +6,11 @@ import { Btn, Row, Chip, C, s, Muted } from '../ui';
 import { PlacePicker } from '../PlacePicker';
 import { fmtDate, fmtDateTime, placePath, placeShort, fmtCoord, descendants } from '../util';
 import { shareFile } from '../exporter';
-import { deletePhotoFile } from '../photoService';
+import { deletePhotoFile, saveToGallery } from '../photoService';
+import * as FS from 'expo-file-system/legacy';
+import { PHOTO_DIR } from '../store';
+import { fixLight } from '../lightFix';
+import { Photo } from '../types';
 
 export default function PhotosScreen({ navigation }: any) {
   const { data, update } = useStore();
@@ -18,7 +22,39 @@ export default function PhotosScreen({ navigation }: any) {
   const [assign, setAssign] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [onlyFree, setOnlyFree] = useState(false);
+  const [fixing, setFixing] = useState<string | null>(null);
   const cols = 3;
+  // صور الكاميرا الملتقطة قبل الإصلاح (ممكن تكون داكنة)
+  const darkCandidates = useMemo(() => data.photos.filter(p => !p.lightFixed && !p.by), [data.photos]);
+
+  const runFix = async (list: Photo[], toGallery: boolean) => {
+    let fixed = 0, done = 0;
+    const galleryUris: string[] = [];
+    for (const p of list) {
+      done++;
+      setFixing(`${done} / ${list.length}`);
+      try {
+        const b64 = await FS.readAsStringAsync(p.uri, { encoding: FS.EncodingType.Base64 });
+        const r = await fixLight(b64);
+        if (r.b64) {
+          const nu = PHOTO_DIR + p.id + '_l' + Date.now() % 10000 + '.jpg';
+          await FS.writeAsStringAsync(nu, r.b64, { encoding: FS.EncodingType.Base64 });
+          update(d => ({ ...d, photos: d.photos.map(x => (x.id === p.id ? { ...x, uri: nu, lightFixed: true } : x)) }));
+          deletePhotoFile(p.uri);
+          galleryUris.push(nu);
+          fixed++;
+        } else update(d => ({ ...d, photos: d.photos.map(x => (x.id === p.id ? { ...x, lightFixed: true } : x)) }));
+      } catch (e) { console.warn('fix', e); }
+    }
+    if (toGallery && galleryUris.length) { setFixing('حفظ في المعرض…'); try { await saveToGallery(galleryUris); } catch {} }
+    setFixing(null);
+    Alert.alert('تم', `انصلحت إضاءة ${fixed} صورة${list.length - fixed ? `، و${list.length - fixed} صورة كانت سليمة` : ''}.${toGallery && fixed ? '\nونسخة مصلحة انحفظت في ألبوم "على خطاه".' : ''}`);
+  };
+  const askFix = (list: Photo[]) => Alert.alert('إصلاح الصور الداكنة', `بفحص ${list.length} صورة وأرجّع إضاءة الداكنة منها. الصور السليمة ما تتغير.`, [
+    { text: 'إلغاء' },
+    { text: 'إصلاح', onPress: () => runFix(list, false) },
+    { text: 'إصلاح + حفظ في المعرض', onPress: () => runFix(list, true) },
+  ]);
   const size = (width - 16) / cols - 4;
 
   const usedIds = useMemo(() => new Set(data.notes.flatMap(n => n.photoIds)), [data.notes]);
@@ -42,12 +78,15 @@ export default function PhotosScreen({ navigation }: any) {
         </Row>
         <Row>
           <Btn small kind="light" icon="🗂" title="استيراد من معرض الجوال" onPress={() => navigation.navigate('الكاميرا', { importGallery: Date.now() })} />
+          {darkCandidates.length > 0 && <Btn small kind="ok" icon="🔆" title={`إصلاح الصور الداكنة (${darkCandidates.length})`} loading={!!fixing} onPress={() => askFix(darkCandidates)} />}
         </Row>
+        {fixing && <Muted>جاري الإصلاح {fixing}</Muted>}
         {sel.length > 0 && (
           <Row>
             <Btn small title={`ملاحظة جديدة (${sel.length})`} onPress={() => { navigation.navigate('NoteEdit', { photoIds: sel }); setSel([]); }} />
             <Btn small kind="light" title="تحديد الموقع" onPress={() => setAssign(true)} />
             <Btn small kind="light" title="أمر عمل" onPress={() => { navigation.navigate('WorkOrderEdit', { photoIds: sel }); setSel([]); }} />
+            <Btn small kind="light" title="🔆 تفتيح" disabled={!!fixing} onPress={() => { const l = data.photos.filter(p => sel.includes(p.id)); setSel([]); askFix(l); }} />
             <Btn small kind="danger" title="حذف" onPress={() => Alert.alert('حذف الصور', `حذف ${sel.length} صورة من التطبيق؟ (تبقى نسخة المعرض)`, [
               { text: 'إلغاء' },
               { text: 'حذف', style: 'destructive', onPress: () => {

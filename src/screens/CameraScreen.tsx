@@ -160,7 +160,8 @@ export default function CameraScreen({ navigation, route }: any) {
     (async () => {
       if (current.stamp) {
         await new Promise<void>(res => { imgLoaded.current = res; setTimeout(res, 2500); });
-        await new Promise(r => setTimeout(r, 120));
+        // نعطي أندرويد وقت يرسم الصورة كاملة قبل الالتقاط (كانت تنلقط وهي لسا شفافة فتطلع داكنة)
+        await new Promise(r => setTimeout(r, 350));
       }
       if (cancelled) return;
       let finalTmp = current.rawUri;
@@ -174,7 +175,7 @@ export default function CameraScreen({ navigation, route }: any) {
         const uri = await persistPhoto(finalTmp, current.id, st.saveToGallery && !(current.fromGallery && !current.stamp));
         update(d => ({
           ...d,
-          photos: [{ id: current.id, uri, takenAt: current.info.takenAt, lat: current.info.lat, lng: current.info.lng, accuracy: current.info.accuracy, placeId: current.placeId, width: current.w, height: current.h }, ...d.photos],
+          photos: [{ id: current.id, uri, takenAt: current.info.takenAt, lat: current.info.lat, lng: current.info.lng, accuracy: current.info.accuracy, placeId: current.placeId, width: current.w, height: current.h, lightFixed: true }, ...d.photos],
         }));
         setLastUri(uri);
         setCount(c => c + 1);
@@ -207,7 +208,7 @@ export default function CameraScreen({ navigation, route }: any) {
       {/* منطقة رسم الختم (خارج الشاشة) */}
       {current?.stamp && (
         <View ref={stampRef} collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: viewW, height: viewH, backgroundColor: '#000' }}>
-          <Image source={{ uri: current.rawUri }} style={{ width: viewW, height: viewH }} onLoad={onStampImageLoad} />
+          <Image source={{ uri: current.rawUri }} style={{ width: viewW, height: viewH, opacity: 1 }} fadeDuration={0} onLoad={onStampImageLoad} />
           <StampOverlay st={st.stamp} info={current.info} width={viewW} />
         </View>
       )}
