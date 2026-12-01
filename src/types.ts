@@ -221,6 +221,7 @@ export interface Settings {
   templates?: Partial<Record<TplKey, Partial<ReportTemplate>>>; // قديم
   tplLib?: TemplateDef[];
   tplDefault?: Partial<Record<TplKey, string>>;
+  features?: Record<string, boolean>; // مفاتيح تشغيل/إطفاء المزايا
 }
 
 export interface AppData {

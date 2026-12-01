@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import { Btn, Row, Chip, Card, Badge, s, Muted, C } from '../ui';
 import { placePath, statusLabel, statusColor, woTypeLabel, fmtDateTime } from '../util';
 import { parseTaskPage, mergeReply } from '../taskPage';
+import { feat } from '../features';
 
 export default function WorkOrdersScreen({ navigation }: any) {
   const { data, update } = useStore();
@@ -41,7 +42,7 @@ export default function WorkOrdersScreen({ navigation }: any) {
           <Btn small title="أمر صيانة" icon="🔧" onPress={() => navigation.navigate('WorkOrderEdit', { type: 'maintenance' })} />
           <Btn small kind="light" title="أمر آخر" onPress={() => navigation.navigate('WorkOrderEdit', { type: 'other' })} />
         </Row>
-        <Btn small kind="light" title="استيراد رد المشرف (ملف HTML)" icon="📥" loading={busy} onPress={importReply} />
+        {feat(data.settings, 'supervisorPage') && <Btn small kind="light" title="استيراد رد المشرف (ملف HTML)" icon="📥" loading={busy} onPress={importReply} />}
         <Row>
           {['all', 'cleaning', 'maintenance', 'new', 'sent', 'in_progress', 'done'].map(k => (
             <Chip key={k} label={k === 'all' ? 'الكل' : woTypeLabel[k] || statusLabel[k]} active={f === k} onPress={() => setF(k)} />

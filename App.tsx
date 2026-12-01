@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Alert, ScrollView } from 'react-native';
 import { I18nManager, View, ActivityIndicator, Text } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -9,6 +10,9 @@ import { StoreProvider, useStore } from './src/store';
 import { C } from './src/ui';
 import { UpdateBanner } from './src/UpdateBanner';
 import { LightFixHost } from './src/lightFix';
+import FeaturesScreen from './src/screens/FeaturesScreen';
+import ShareScreen from './src/screens/ShareScreen';
+import { feat, allOff } from './src/features';
 import TemplatesScreen from './src/screens/TemplatesScreen';
 import DailyReportScreen from './src/screens/DailyReportScreen';
 import CameraScreen from './src/screens/CameraScreen';
@@ -43,10 +47,38 @@ function Tabs() {
   );
 }
 
+function LightFixGate() {
+  const { data, ready } = useStore();
+  return ready && feat(data.settings, 'lightFix') ? <LightFixHost /> : null;
+}
+
+/** لو صار خطأ يطيّح الشاشة: نعرض زر يطفي المزايا الجديدة بدل ما يقفل التطبيق */
+class Guard extends React.Component<{ onSafe: () => void; children: React.ReactNode }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: any) { return { err: String(e?.message || e) }; }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 }}>
+        <Text style={{ fontSize: 18, fontWeight: '700', textAlign: 'center' }}>صار خطأ في التطبيق</Text>
+        <Text style={{ textAlign: 'center', color: '#666' }}>بياناتك سليمة. اضغط الزر يطفي المزايا الجديدة ويرجع التطبيق يشتغل، وبعدها شغّلها وحدة وحدة من "المزيد ← المزايا" عشان تعرف وين المشكلة.</Text>
+        <Text style={{ textAlign: 'center', color: '#c92a2a', fontSize: 12 }}>{this.state.err}</Text>
+        <Text onPress={() => { this.props.onSafe(); this.setState({ err: null }); }} style={{ backgroundColor: C.primary, color: '#fff', textAlign: 'center', padding: 14, borderRadius: 10, fontSize: 16, fontWeight: '700' }}>تشغيل الوضع الآمن</Text>
+        <Text onPress={() => this.setState({ err: null })} style={{ textAlign: 'center', color: C.primary, padding: 10 }}>المحاولة مرة ثانية</Text>
+      </ScrollView>
+    );
+  }
+}
+
 function Root() {
-  const { ready } = useStore();
+  const { ready, safeMode, update } = useStore();
+  useEffect(() => {
+    if (safeMode) Alert.alert('الوضع الآمن', 'التطبيق طاح أكثر من مرة وقت التشغيل، فطفّيت المزايا الجديدة. بياناتك سليمة. تقدر تشغلها من المزيد ← المزايا.');
+  }, [safeMode]);
+  const safe = () => update(d => ({ ...d, settings: { ...d.settings, features: allOff() } }));
   if (!ready) return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator size="large" color={C.primary} /></View>;
   return (
+    <Guard onSafe={safe}>
     <NavigationContainer theme={{ ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: C.primary, background: C.bg } }}>
       <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: C.primary }, headerTintColor: '#fff' }}>
         <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
@@ -58,9 +90,12 @@ function Root() {
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'الإعدادات والختم' }} />
  <Stack.Screen name="Templates" component={TemplatesScreen} options={{ title: 'تنسيق التقارير وفريق العمل' }} />
         <Stack.Screen name="Daily" component={DailyReportScreen} options={{ title: 'التقرير اليومي' }} />
+        <Stack.Screen name="Features" component={FeaturesScreen} options={{ title: 'المزايا' }} />
+        <Stack.Screen name="Share" component={ShareScreen} options={{ title: 'المشاركة والنسخة الاحتياطية' }} />
         <Stack.Screen name="Docs" component={DocsScreen} options={{ title: 'الملفات والذكاء الاصطناعي' }} />
       </Stack.Navigator>
     </NavigationContainer>
+    </Guard>
   );
 }
 
@@ -71,7 +106,7 @@ export default function App() {
         <StatusBar style="light" />
         <Root />
         <UpdateBanner />
-        <LightFixHost />
+        <LightFixGate />
       </StoreProvider>
     </SafeAreaProvider>
   );

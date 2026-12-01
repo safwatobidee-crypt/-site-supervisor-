@@ -14,6 +14,7 @@ import { translateBatch } from '../ai';
 import { L3, LANG_NAME, T, missing, looksLike, TField } from '../i18n';
 import { fmtDate, placeShort } from '../util';
 import { TemplatePicker } from '../TemplatePicker';
+import { feat } from '../features';
 
 /** صف صور مع إمكانية الاستبعاد من التقرير (وضع التقرير) أو الحذف (ضغط مطول) */
 function Photos({ ids, photos, exclude, onToggle, onRemove, size = 84, selected, label }: { ids: string[]; photos: Photo[]; exclude?: string[]; onToggle?: (id: string) => void; onRemove?: (id: string) => void; size?: number; selected?: Set<string>; label?: (p: Photo) => string }) {
@@ -128,6 +129,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
 
   /** يترجم الحقول الناقصة للغة معينة ويحفظها داخل المهام */
   const translateTo = async (base: WorkOrder, target: L3, fields: TField[]): Promise<WorkOrder> => {
+    if (!feat(data.settings, 'autoTranslate')) return base;
     const need = missing(base.tasks || [], fields, target);
     if (!need.length) return base;
     if (!data.settings.apiKey) { Alert.alert('الترجمة تحتاج مفتاح Claude API', 'أضفه من الإعدادات. بنكمل بالنص الأصلي.'); return base; }
@@ -154,11 +156,12 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
 
   const sendPage = async () => {
     if (!tasks.length) return Alert.alert('أضف مهمة وحدة على الأقل');
-    let saved = save({ pageLangs: langs });
+    const useLangs: L3[] = feat(data.settings, 'autoTranslate') ? langs : ['ar'];
+    let saved = save({ pageLangs: useLangs });
     setBusy('page');
     try {
-      for (const l of langs) saved = await translateTo(saved, l, ['text']);
-      const uri = await buildTaskPage(data, saved, langs);
+      for (const l of useLangs) saved = await translateTo(saved, l, ['text']);
+      const uri = await buildTaskPage(data, saved, useLangs);
       markSent(saved);
       await shareFile(uri, 'text/html', 'أرسل صفحة المهام (اختر واتساب ثم المشرف)');
     } catch (e: any) { Alert.alert('خطأ', e.message || String(e)); }
@@ -184,7 +187,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
       update(d => ({ ...d, photos: [...res.photos, ...d.photos.map(ph => (ph.id in res.placeUpdates ? { ...ph, placeId: res.placeUpdates[ph.id] } : ph))], workOrders: d.workOrders.map(x => (x.id === res.wo.id ? res.wo : x)) }));
       setW(res.wo);
       const msg = `تحدثت ${res.changed} مهمة، و${res.newPhotos} صورة جديدة من ${reply.supervisorName || 'المشرف'}`;
-      const foreign = (res.wo.tasks || []).some(t => t.supComment && !looksLike(t.supComment, 'ar'));
+      const foreign = feat(data.settings, 'autoTranslate') && (res.wo.tasks || []).some(t => t.supComment && !looksLike(t.supComment, 'ar'));
       if (foreign) Alert.alert('تم استيراد الرد', msg + '\n\nتعليقات المشرف مو بالعربي، تبي أترجمها؟', [
         { text: 'لا' },
         { text: 'English', onPress: () => translateTo(res.wo, 'en', ['sup']).catch(e => Alert.alert('خطأ', e.message)) },
@@ -201,7 +204,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
     setBusy(fmt); setRepSheet(false);
     try {
       saved = await translateTo(saved, repLang, ['text', 'sup', 'my']);
-      const uri = await exportWOReport(data, saved, fmt, repLang, repName.trim() || defaultRepName(repLang), tplId);
+      const uri = await exportWOReport(data, saved, fmt, feat(data.settings, 'autoTranslate') ? repLang : 'ar', repName.trim() || defaultRepName(repLang), tplId);
       await shareFile(uri, fmt === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'تقرير الإنجاز');
     } catch (e: any) { Alert.alert('خطأ', e.message || String(e)); }
     setBusy(null);
@@ -253,8 +256,8 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
       {tasks.length > 0 && (
         <Row style={{ marginBottom: 6 }}>
           <Chip label={reportMode ? '✓ اختيار محتوى التقرير' : '📑 اختيار محتوى التقرير'} active={reportMode} onPress={() => { setLocSel(null); setReportMode(!reportMode); }} />
-          <Chip label={locSel ? '✓ مواقع الصور' : '📍 مواقع الصور'} active={!!locSel} color="#1c7ed6" onPress={() => { setReportMode(false); setLocSel(locSel ? null : new Set()); }} />
-          <Chip label="🌐 ترجم الكل" onPress={() => Alert.alert('ترجمة المهام والتعليقات', 'إلى أي لغة؟ (النص الأصلي يبقى محفوظ)', [{ text: 'إلغاء' }, { text: 'English', onPress: () => translateAll('en') }, { text: 'اردو', onPress: () => translateAll('ur') }, { text: 'عربي', onPress: () => translateAll('ar') }])} />
+          {feat(data.settings, 'photoLocations') && <Chip label={locSel ? '✓ مواقع الصور' : '📍 مواقع الصور'} active={!!locSel} color="#1c7ed6" onPress={() => { setReportMode(false); setLocSel(locSel ? null : new Set()); }} />}
+          {feat(data.settings, 'autoTranslate') && <Chip label="🌐 ترجم الكل" onPress={() => Alert.alert('ترجمة المهام والتعليقات', 'إلى أي لغة؟ (النص الأصلي يبقى محفوظ)', [{ text: 'إلغاء' }, { text: 'English', onPress: () => translateAll('en') }, { text: 'اردو', onPress: () => translateAll('ur') }, { text: 'عربي', onPress: () => translateAll('ar') }])} />}
           {busy === 'tr' && <Muted>جاري الترجمة…</Muted>}
         </Row>
       )}
@@ -320,7 +323,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
 
       <Btn title="حفظ" icon="💾" onPress={() => { save(); navigation.goBack(); }} />
       <Btn kind="ok" style={{ marginTop: 8 }} title="إرسال للمشرف…" icon="📤" onPress={() => setSendSheet(true)} />
-      <Btn kind="light" style={{ marginTop: 8 }} title="استيراد رد المشرف (ملف HTML)" icon="📥" loading={busy === 'reply'} onPress={importReply} />
+      {feat(data.settings, 'supervisorPage') && <Btn kind="light" style={{ marginTop: 8 }} title="استيراد رد المشرف (ملف HTML)" icon="📥" loading={busy === 'reply'} onPress={importReply} />}
 
       {tasks.length > 0 && (
         <Card style={{ marginTop: 12 }}>
@@ -334,11 +337,15 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
       {existing && <Btn kind="danger" style={{ marginTop: 12 }} title="حذف أمر العمل" onPress={() => Alert.alert('حذف أمر العمل؟', '', [{ text: 'إلغاء' }, { text: 'حذف', style: 'destructive', onPress: () => { update(d => ({ ...d, workOrders: d.workOrders.filter(x => x.id !== w.id) })); navigation.goBack(); } }])} />}
 
       <Sheet visible={sendSheet} onClose={() => setSendSheet(false)} title="إرسال أمر العمل">
+        {feat(data.settings, 'supervisorPage') && <>
+        {feat(data.settings, 'autoTranslate') && <>
         <H>لغة الصفحة</H>
         <Row style={{ marginBottom: 4 }}>{(['ar', 'en', 'ur'] as L3[]).map(l => <Chip key={l} label={LANG_NAME[l]} active={langs.includes(l)} onPress={() => setLangs(ls => (ls.includes(l) ? (ls.length > 1 ? ls.filter(x => x !== l) : ls) : [...ls, l]))} />)}</Row>
         <Muted style={{ marginBottom: 10 }}>{`أزرار الصفحة بـ ${LANG_NAME[langs[0]]}، والمهام تظهر بـ ${langs.map(l => LANG_NAME[l]).join(' + ')}. الترجمة تصير تلقائياً قبل الإرسال.`}</Muted>
+        </>}
         <Btn title="صفحة مهام تفاعلية (HTML)" icon="🌐" loading={busy === 'page'} onPress={async () => { setSendSheet(false); await sendPage(); }} />
         <Muted style={{ marginVertical: 6 }}>المشرف يفتحها بـ Chrome، يحدّث كل مهمة (الحالة + تعليق + صور) ويرجّع لك الملف. بعدها اضغط "استيراد رد المشرف".</Muted>
+        </>}
         <Btn kind="light" title="رسالة واتساب للمشرف بطريقة الاستخدام" icon="💬" disabled={!w.assigneePhone} onPress={sendIntro} />
         <Muted style={{ marginVertical: 6 }}>{w.assigneePhone ? 'تفتح محادثته مباشرة، وبعدها أرسل له الملف.' : 'أضف رقم الجوال فوق أولاً.'}</Muted>
         <Row>
@@ -347,8 +354,8 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         </Row>
       </Sheet>
       <Sheet visible={repSheet} onClose={() => setRepSheet(false)} title="تقرير الإنجاز">
-        <H>لغة التقرير</H>
-        <Row style={{ marginBottom: 10 }}>{(['ar', 'en', 'ur'] as L3[]).map(l => <Chip key={l} label={LANG_NAME[l]} active={repLang === l} onPress={() => { if (repName === defaultRepName(repLang)) setRepName(defaultRepName(l)); setRepLang(l); }} />)}</Row>
+        {feat(data.settings, 'autoTranslate') && <H>لغة التقرير</H>}
+        {feat(data.settings, 'autoTranslate') && <Row style={{ marginBottom: 10 }}>{(['ar', 'en', 'ur'] as L3[]).map(l => <Chip key={l} label={LANG_NAME[l]} active={repLang === l} onPress={() => { if (repName === defaultRepName(repLang)) setRepName(defaultRepName(l)); setRepLang(l); }} />)}</Row>}
         <H>الصيغة</H>
         <Row style={{ marginBottom: 10 }}><Chip label="PDF مع الصور" active={repFmt === 'pdf'} onPress={() => setRepFmt('pdf')} /><Chip label="Excel" active={repFmt === 'xlsx'} onPress={() => setRepFmt('xlsx')} /></Row>
         {repFmt === 'pdf' && <TemplatePicker kind="workorder" value={tplId} onChange={setTplId} onNavigate={() => setRepSheet(false)} />}

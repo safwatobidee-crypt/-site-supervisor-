@@ -40,6 +40,7 @@ export function templates(S: Settings): TemplateDef[] {
 export const templatesFor = (S: Settings, k: TplKey) => templates(S).filter(t => t.kinds.includes(k));
 /** القالب المختار لنوع تقرير (أو الافتراضي له) */
 export function resolveTpl(S: Settings, k: TplKey, id?: string | null): TemplateDef {
+  if ((S.features || {}).templates === false) return { ...BASE_TPL, id: 'basic', name: 'أساسي', kinds: [...TPL_KEYS] };
   const all = templates(S);
   return all.find(t => t.id === id) || all.find(t => t.id === (S.tplDefault || {})[k] && t.kinds.includes(k)) || all.find(t => t.kinds.includes(k)) || all[0];
 }

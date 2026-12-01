@@ -10,6 +10,7 @@ import { deletePhotoFile, saveToGallery } from '../photoService';
 import * as FS from 'expo-file-system/legacy';
 import { PHOTO_DIR } from '../store';
 import { fixLight } from '../lightFix';
+import { feat } from '../features';
 import { Photo } from '../types';
 
 export default function PhotosScreen({ navigation }: any) {
@@ -78,7 +79,7 @@ export default function PhotosScreen({ navigation }: any) {
         </Row>
         <Row>
           <Btn small kind="light" icon="🗂" title="استيراد من معرض الجوال" onPress={() => navigation.navigate('الكاميرا', { importGallery: Date.now() })} />
-          {darkCandidates.length > 0 && <Btn small kind="ok" icon="🔆" title={`إصلاح الصور الداكنة (${darkCandidates.length})`} loading={!!fixing} onPress={() => askFix(darkCandidates)} />}
+          {darkCandidates.length > 0 && feat(data.settings, 'lightFix') && <Btn small kind="ok" icon="🔆" title={`إصلاح الصور الداكنة (${darkCandidates.length})`} loading={!!fixing} onPress={() => askFix(darkCandidates)} />}
         </Row>
         {fixing && <Muted>جاري الإصلاح {fixing}</Muted>}
         {sel.length > 0 && (
@@ -86,7 +87,7 @@ export default function PhotosScreen({ navigation }: any) {
             <Btn small title={`ملاحظة جديدة (${sel.length})`} onPress={() => { navigation.navigate('NoteEdit', { photoIds: sel }); setSel([]); }} />
             <Btn small kind="light" title="تحديد الموقع" onPress={() => setAssign(true)} />
             <Btn small kind="light" title="أمر عمل" onPress={() => { navigation.navigate('WorkOrderEdit', { photoIds: sel }); setSel([]); }} />
-            <Btn small kind="light" title="🔆 تفتيح" disabled={!!fixing} onPress={() => { const l = data.photos.filter(p => sel.includes(p.id)); setSel([]); askFix(l); }} />
+            {feat(data.settings, 'lightFix') && <Btn small kind="light" title="🔆 تفتيح" disabled={!!fixing} onPress={() => { const l = data.photos.filter(p => sel.includes(p.id)); setSel([]); askFix(l); }} />}
             <Btn small kind="danger" title="حذف" onPress={() => Alert.alert('حذف الصور', `حذف ${sel.length} صورة من التطبيق؟ (تبقى نسخة المعرض)`, [
               { text: 'إلغاء' },
               { text: 'حذف', style: 'destructive', onPress: () => {

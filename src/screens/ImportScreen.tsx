@@ -8,6 +8,7 @@ import { openBook, readSheet, guessMapping, MAP_LABELS, MapKey, ParsedSheet, par
 import { importWithCommand, sheetReport, CommandNote } from '../ai';
 import { exportTextReport, shareFile } from '../exporter';
 import { TemplatePicker } from '../TemplatePicker';
+import { feat } from '../features';
 import { uid, placePath } from '../util';
 import { Note, Photo } from '../types';
 
@@ -41,7 +42,7 @@ export default function ImportScreen({ navigation }: any) {
   const [cmd, setCmd] = useState('');
   const [aiDrafts, setAiDrafts] = useState<{ drafts: Draft[]; summary: string } | null>(null);
   const [report, setReport] = useState('');
-  const [showMap, setShowMap] = useState(false);
+  const [showMap, setShowMap] = useState(!feat(data.settings, 'aiImport'));
   const [tplId, setTplId] = useState<string | null>(null);
 
   const choose = async () => {
@@ -186,7 +187,7 @@ export default function ImportScreen({ navigation }: any) {
             </Card>
             {sheet.sheetNames.length > 1 && (<><H>الورقة</H><Row style={{ marginBottom: 10 }}>{sheet.sheetNames.map(n => <Chip key={n} label={n} active={sheet.sheet === n} onPress={() => changeSheet(n)} />)}</Row></>)}
 
-            <Card style={{ borderColor: C.primary }}>
+            {feat(data.settings, 'aiImport') && <Card style={{ borderColor: C.primary }}>
               <H>🤖 أمرك للذكاء الاصطناعي</H>
               <Field value={cmd} onChangeText={setCmd} multiline placeholder="مثال: استورد ملاحظات زون 3 المفتوحة فقط وترجمها للإنجليزي" />
               <Muted>للاستيراد:</Muted>
@@ -198,7 +199,7 @@ export default function ImportScreen({ navigation }: any) {
                 <Btn kind="light" title="اعمل تقرير" icon="📊" disabled={busy || !data.settings.apiKey} onPress={runReport} style={{ flex: 1 }} />
               </Row>
               {!data.settings.apiKey && <Muted style={{ marginTop: 6 }}>يحتاج مفتاح Claude API من الإعدادات.</Muted>}
-            </Card>
+            </Card>}
 
             {aiDrafts && (
               <Card style={{ backgroundColor: '#f3f9f1' }}>

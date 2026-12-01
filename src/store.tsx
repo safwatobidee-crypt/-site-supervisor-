@@ -5,12 +5,13 @@ import { buildSeed } from './seed';
 
 const DATA_FILE = FS.documentDirectory + 'data.json';
 const BACKUP_FILE = FS.documentDirectory + 'data.backup.json';
+const BOOT_FILE = FS.documentDirectory + 'boot.json';
 export const PHOTO_DIR = FS.documentDirectory + 'photos/';
 export const DOC_DIR = FS.documentDirectory + 'docs/';
 export const EXPORT_DIR = FS.cacheDirectory + 'exports/';
 
 type Updater = (d: AppData) => AppData;
-interface Ctx { data: AppData; update: (fn: Updater) => void; ready: boolean; replaceAll: (d: AppData) => void }
+interface Ctx { data: AppData; update: (fn: Updater) => void; ready: boolean; replaceAll: (d: AppData) => void; safeMode: boolean }
 const StoreCtx = createContext<Ctx>(null as any);
 
 async function ensureDirs() {
@@ -38,6 +39,7 @@ function migrate(d: any): AppData {
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData>(() => buildSeed());
   const [ready, setReady] = useState(false);
+  const [safeMode, setSafeMode] = useState(false);
   const saveTimer = useRef<any>(null);
   const latest = useRef(data);
 
@@ -56,6 +58,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         } catch (e) { console.warn('load failed', f, e); }
       }
+      // وضع الأمان: لو التطبيق طاح وقت التشغيل 3 مرات ورا بعض، نطفي كل المزايا الجديدة
+      try {
+        const bi = await FS.getInfoAsync(BOOT_FILE);
+        const n = bi.exists ? (JSON.parse(await FS.readAsStringAsync(BOOT_FILE)).n || 0) : 0;
+        if (n >= 3) {
+          const off = Object.fromEntries(['supervisorPage', 'autoTranslate', 'templates', 'dailyReport', 'aiImport', 'multiSelect', 'lightFix', 'photoLocations'].map(k => [k, false]));
+          latest.current = { ...latest.current, settings: { ...latest.current.settings, features: off } };
+          setData(latest.current);
+          setSafeMode(true);
+          await FS.writeAsStringAsync(DATA_FILE, JSON.stringify(latest.current));
+          await FS.writeAsStringAsync(BOOT_FILE, JSON.stringify({ n: 0 }));
+        } else {
+          await FS.writeAsStringAsync(BOOT_FILE, JSON.stringify({ n: n + 1 }));
+        }
+        // بعد 6 ثواني تشغيل سليم نصفّر العداد
+        setTimeout(() => { FS.writeAsStringAsync(BOOT_FILE, JSON.stringify({ n: 0 })).catch(() => {}); }, 6000);
+      } catch {}
       setReady(true);
     })();
   }, []);
@@ -82,7 +101,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const replaceAll = useCallback((d: AppData) => { latest.current = migrate(d); setData(latest.current); persist(); }, [persist]);
 
-  return <StoreCtx.Provider value={{ data, update, ready, replaceAll }}>{children}</StoreCtx.Provider>;
+  return <StoreCtx.Provider value={{ data, update, ready, replaceAll, safeMode }}>{children}</StoreCtx.Provider>;
 }
 
 export const useStore = () => useContext(StoreCtx);

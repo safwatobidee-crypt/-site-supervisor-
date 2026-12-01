@@ -3,6 +3,7 @@ import { View, Text, FlatList, Image, TextInput, TouchableOpacity, Alert } from 
 import { useStore } from '../store';
 import { Btn, Row, Chip, Card, Badge, s, Muted, C, Sheet, H } from '../ui';
 import { Switch } from 'react-native';
+import { feat } from '../features';
 import { PlacePicker } from '../PlacePicker';
 import { ExportSheet } from '../ExportSheet';
 import { placePath, placeShort, statusLabel, statusColor, fmtDateTime, descendants, uid } from '../util';
@@ -94,7 +95,7 @@ export default function NotesScreen({ navigation }: any) {
           <Row>
             <Btn small title="ملاحظة جديدة" icon="＋" onPress={() => navigation.navigate('NoteEdit', {})} />
             <Btn small kind="light" title="استيراد Excel" onPress={() => navigation.navigate('Import')} />
-            <Btn small kind="light" title="☑ تحديد" disabled={!notes.length} onPress={() => setSel(new Set())} />
+            {feat(data.settings, 'multiSelect') && <Btn small kind="light" title="☑ تحديد" disabled={!notes.length} onPress={() => setSel(new Set())} />}
             <Btn small kind="light" title={`تصدير / إرسال (${notes.length})`} disabled={!notes.length} onPress={() => setExp(true)} />
           </Row>
         ) : (
@@ -125,7 +126,7 @@ export default function NotesScreen({ navigation }: any) {
           <Chip label={place ? '📍 ' + placeShort(data.places, place) + ' ✕' : '📍 الموقع'} active={!!place} onPress={() => (place ? setPlace(null) : setPick(true))} />
           {data.companies.map(c => <Chip key={c.id} label={c.name} active={companyId === c.id} onPress={() => setCompanyId(companyId === c.id ? null : c.id)} />)}
         </Row>
-        {!selecting && notes.length > 0 && <Muted>اضغط مطولاً على أي ملاحظة للتحديد المتعدد</Muted>}
+        {!selecting && notes.length > 0 && feat(data.settings, 'multiSelect') && <Muted>اضغط مطولاً على أي ملاحظة للتحديد المتعدد</Muted>}
       </View>
       <FlatList
         data={notes}
@@ -138,7 +139,7 @@ export default function NotesScreen({ navigation }: any) {
           return (
             <TouchableOpacity activeOpacity={0.7}
               onPress={() => (selecting ? toggle(n.id) : navigation.navigate('NoteEdit', { id: n.id }))}
-              onLongPress={() => { if (!selecting) setSel(new Set([n.id])); else toggle(n.id); }}>
+              onLongPress={() => { if (!feat(data.settings, 'multiSelect')) return; if (!selecting) setSel(new Set([n.id])); else toggle(n.id); }}>
               <Card style={on ? { borderColor: C.primary, borderWidth: 2, backgroundColor: '#fffaf3' } : undefined}>
                 <Row style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                   {selecting && <Text style={{ fontSize: 22 }}>{on ? '☑' : '☐'}</Text>}

@@ -4,11 +4,13 @@ import { useStore } from './store';
 import { Chip, Row, H, Btn } from './ui';
 import { TplKey } from './types';
 import { templatesFor, resolveTpl } from './reportTemplate';
+import { feat } from './features';
 
 /** اختيار قالب التقرير وقت التصدير */
 export function TemplatePicker({ kind, value, onChange, onNavigate }: { kind: TplKey; value: string | null; onChange: (id: string) => void; onNavigate?: () => void }) {
   const { data } = useStore();
   const nav = useNavigation<any>();
+  if (!feat(data.settings, 'templates')) return null;
   const list = templatesFor(data.settings, kind);
   const cur = resolveTpl(data.settings, kind, value);
   return (
