@@ -87,6 +87,7 @@ export interface WOTask {
   reportExclude?: string[]; // صور مستبعدة من التقرير
   hideSupComment?: boolean;
   hideMyComment?: boolean;
+  tr?: Record<string, string>; // ترجمات: 'text.en' و 'sup.ar' و 'my.ur' …
 }
 
 export interface WorkOrder {
@@ -108,6 +109,8 @@ export interface WorkOrder {
   supervisorName?: string; // اسم المشرف من آخر رد
   lastReplyAt?: number;
   sentAt?: number;
+  pageLangs?: ('ar' | 'en' | 'ur')[]; // لغات صفحة المشرف
+  reportLang?: 'ar' | 'en' | 'ur';
 }
 
 export interface DocFile {

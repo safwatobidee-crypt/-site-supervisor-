@@ -33,6 +33,12 @@ export default function NotesScreen({ navigation }: any) {
   }), [data.notes]);
 
   const selecting = sel !== null;
+  const exportTitle = [
+    'ملاحظات',
+    status !== 'all' ? statusLabel[status] : '',
+    place ? placeShort(data.places, place) : '',
+    companyId ? data.companies.find(c => c.id === companyId)?.name || '' : '',
+  ].filter(Boolean).join(' - ');
   const chosen = selecting ? notes.filter(n => sel!.has(n.id)) : [];
   const toggle = (id: string) => setSel(p => { const x = new Set(p || []); x.has(id) ? x.delete(id) : x.add(id); return x; });
   const allOn = selecting && notes.length > 0 && notes.every(n => sel!.has(n.id));
@@ -150,7 +156,7 @@ export default function NotesScreen({ navigation }: any) {
         }}
       />
       <PlacePicker visible={pick} onClose={() => setPick(false)} onPick={setPlace} title="تصفية حسب الموقع" />
-      <ExportSheet visible={exp} onClose={() => setExp(false)} notes={selecting && chosen.length ? chosen : notes} />
+      <ExportSheet visible={exp} onClose={() => setExp(false)} notes={selecting && chosen.length ? chosen : notes} title={exportTitle} />
     </View>
   );
 }

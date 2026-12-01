@@ -7,6 +7,8 @@ import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, Width
 import { Linking } from 'react-native';
 import { AppData, Note, WorkOrder } from './types';
 import { EXPORT_DIR } from './store';
+import { L3, T, trOf, isRtl, safeName } from './i18n';
+import { placePathEn } from './util';
 import { fmtDate, fmtDateTime, placePath, statusLabel, statusLabelEn, priorityLabel, woTypeLabel, mapsLink, cleanPhone } from './util';
 
 export type Lang = 'ar' | 'en' | 'ur';
@@ -58,7 +60,8 @@ export function notesSummaryText(d: AppData, notes: Note[], langs: Lang[] = ['ar
 }
 
 /** تصدير الملاحظات بالصيغة المطلوبة */
-export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: Lang[], title = 'قائمة الملاحظات'): Promise<string> {
+export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: Lang[], title = 'قائمة الملاحظات', fileBase?: string): Promise<string> {
+  const outName = (ext: string) => (fileBase ? safeName(fileBase) + '.' + ext : fileName('SnagList', ext));
   const S = d.settings;
   if (fmt === 'xlsx') {
     const extraKeys = Array.from(new Set(notes.flatMap(n => Object.keys(n.extra || {}))));
@@ -89,7 +92,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
     wb.Workbook = { Views: [{ RTL: true }] } as any;
     XLSX.utils.book_append_sheet(wb, ws, 'Snag List');
     const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-    const uri = EXPORT_DIR + fileName('SnagList', 'xlsx');
+    const uri = EXPORT_DIR + outName('xlsx');
     await FS.writeAsStringAsync(uri, b64, { encoding: FS.EncodingType.Base64 });
     return uri;
   }
@@ -128,7 +131,8 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
       </div>`).join('')}
     </body></html>`;
     const { uri } = await Print.printToFileAsync({ html, base64: false });
-    const dest = EXPORT_DIR + fileName('SnagList', 'pdf');
+    const dest = EXPORT_DIR + outName('pdf');
+    await FS.deleteAsync(dest, { idempotent: true });
     await FS.moveAsync({ from: uri, to: dest });
     return dest;
   }
@@ -160,7 +164,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
   }
   const doc = new Document({ sections: [{ properties: {}, children }] });
   const b64 = await Packer.toBase64String(doc);
-  const uri = EXPORT_DIR + fileName('SnagList', 'docx');
+  const uri = EXPORT_DIR + outName('docx');
   await FS.writeAsStringAsync(uri, b64, { encoding: FS.EncodingType.Base64 });
   return uri;
 }
@@ -198,7 +202,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
   <p style="margin-top:30px">المشرف: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; التوقيع: ____________</p>
   </body></html>`;
   const { uri } = await Print.printToFileAsync({ html });
-  const dest = EXPORT_DIR + `WorkOrder_${wo.number}_${fmtDate(Date.now())}.pdf`;
+  const dest = EXPORT_DIR + safeName(`أمر عمل ${woTypeLabel[wo.type]} ${wo.number} ${fmtDate(Date.now())}`) + '.pdf';
+  await FS.deleteAsync(dest, { idempotent: true });
   await FS.moveAsync({ from: uri, to: dest });
   return dest;
 }
@@ -207,32 +212,33 @@ export function workOrderText(d: AppData, wo: WorkOrder) {
   return `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}\n${d.settings.projectName} - ${d.settings.areaName}\nالموقع: ${placePath(d.places, wo.placeId)}${wo.description ? '\nالمطلوب: ' + wo.description : ''}${(wo.tasks || []).length ? '\n\nالمهام:\n' + (wo.tasks || []).map((t, i) => `${i + 1}. ${t.text}`).join('\n') : ''}${wo.dueDate ? '\nموعد التنفيذ: ' + wo.dueDate : ''}\n\nفضلاً تأكيد الاستلام والرد بعد التنفيذ مع صورة.`;
 }
 
-/** تقرير إنجاز أمر العمل: تعليقات وصور المشرف + تعليقاتي وصوري (حسب اللي اخترته) */
-export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xlsx'): Promise<string> {
+/** تقرير إنجاز أمر العمل: تعليقات وصور المشرف + تعليقاتي وصوري (حسب اللي اخترته)، باللغة والاسم المختارين */
+export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xlsx', lang: L3 = 'ar', name?: string): Promise<string> {
   const S = d.settings;
+  const L = T[lang];
   const tasks = wo.tasks || [];
-  const tsl: Record<string, string> = { pending: 'لم يبدأ', in_progress: 'جاري', done: 'تم', blocked: 'متعذر' };
   const tsc: Record<string, string> = { pending: '#868e96', in_progress: '#f08c00', done: '#2b8a3e', blocked: '#c92a2a' };
   const done = tasks.filter(t => t.status === 'done').length;
-  const title = `تقرير إنجاز - أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`;
-  const base = `Report_WO${wo.number}_${fmtDate(Date.now())}`;
+  const title = `${L.report} - ${L.wo} ${L[wo.type]} ${L.no} ${wo.number}`;
+  const base = safeName(name || title);
+  const loc = (id: string | null | undefined) => (lang === 'en' ? placePathEn(d.places, id) : placePath(d.places, id)) || '';
 
   if (fmt === 'xlsx') {
     const rows = tasks.map((t, i) => ({
       '#': i + 1,
-      'المهمة Task': t.text,
-      'الموقع Location': placePath(d.places, t.placeId ?? wo.placeId),
-      'الحالة Status': tsl[t.status],
-      'تعليق المشرف Supervisor comment': t.hideSupComment ? '' : t.supComment,
-      'صور المشرف': t.supPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
-      'تعليقي Inspector comment': t.hideMyComment ? '' : t.myComment,
-      'صوري': t.myPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
-      'آخر تحديث': t.supUpdatedAt ? fmtDateTime(t.supUpdatedAt) : '',
+      [L.task]: trOf(t, 'text', lang),
+      [L.location]: loc(t.placeId ?? wo.placeId),
+      [L.status]: L[t.status],
+      [L.supComment]: t.hideSupComment ? '' : trOf(t, 'sup', lang),
+      [L.supPhotos]: t.supPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
+      [L.myComment]: t.hideMyComment ? '' : trOf(t, 'my', lang),
+      [L.myPhotos]: t.myPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
+      [L.updated]: t.supUpdatedAt ? fmtDateTime(t.supUpdatedAt) : '',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 4 }, { wch: 45 }, { wch: 22 }, { wch: 10 }, { wch: 45 }, { wch: 10 }, { wch: 45 }, { wch: 8 }, { wch: 18 }];
+    ws['!cols'] = [{ wch: 4 }, { wch: 45 }, { wch: 22 }, { wch: 12 }, { wch: 45 }, { wch: 10 }, { wch: 45 }, { wch: 8 }, { wch: 18 }];
     const wb = XLSX.utils.book_new();
-    wb.Workbook = { Views: [{ RTL: true }] } as any;
+    if (isRtl(lang)) wb.Workbook = { Views: [{ RTL: true }] } as any;
     XLSX.utils.book_append_sheet(wb, ws, 'Report');
     const uri = EXPORT_DIR + base + '.xlsx';
     await FS.writeAsStringAsync(uri, XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), { encoding: FS.EncodingType.Base64 });
@@ -242,57 +248,67 @@ export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xl
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
   const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
-  const imgs = async (ids: string[], ex: string[]) => {
-    const out: string[] = [];
+  /** الصور مجمعة حسب موقع كل صورة */
+  const imgs = async (ids: string[], ex: string[], fallbackPlace: string | null | undefined) => {
+    const groups: Record<string, string[]> = {};
+    const order: string[] = [];
     for (const id of ids) {
       if (ex.includes(id)) continue;
       const ph = d.photos.find(p => p.id === id);
       const b = ph ? await thumbB64(ph.uri, 800) : null;
-      if (b) out.push(`<figure><img src="data:image/jpeg;base64,${b}"/><figcaption>${fmtDateTime(ph!.takenAt)}</figcaption></figure>`);
+      if (!b) continue;
+      const g = loc(ph!.placeId ?? fallbackPlace) || '';
+      if (!groups[g]) { groups[g] = []; order.push(g); }
+      groups[g].push(`<figure><img src="data:image/jpeg;base64,${b}"/><figcaption>${fmtDateTime(ph!.takenAt)}</figcaption></figure>`);
     }
-    return out.join('');
+    if (!order.length) return '';
+    const multi = order.length > 1 || (order[0] && order[0] !== loc(fallbackPlace));
+    return order.map(g => `${multi ? `<div class="loc">📍 ${esc(g || L.noLoc)}</div>` : ''}<div class="ph">${groups[g].join('')}</div>`).join('');
   };
   let body = '';
   for (const [i, t] of tasks.entries()) {
     const ex = t.reportExclude || [];
-    const before = await imgs(t.photoIds, ex);
-    const sup = await imgs(t.supPhotoIds, ex);
-    const mine = await imgs(t.myPhotoIds, ex);
-    body += `<div class="task"><div class="th"><b>${i + 1}. ${esc(t.text)}</b><span class="st" style="background:${tsc[t.status]}">${tsl[t.status]}</span></div>
-      <div class="meta">${esc(placePath(d.places, t.placeId ?? wo.placeId))}</div>
-      ${before ? `<div class="lb">قبل / المطلوب</div><div class="ph">${before}</div>` : ''}
-      ${!t.hideSupComment && t.supComment ? `<div class="lb">تعليق المشرف${wo.supervisorName ? ' (' + esc(wo.supervisorName) + ')' : ''}</div><div>${esc(t.supComment)}</div>` : ''}
-      ${sup ? `<div class="lb">صور الإنجاز من المشرف</div><div class="ph">${sup}</div>` : ''}
-      ${!t.hideMyComment && t.myComment ? `<div class="lb">ملاحظة الجولة الميدانية</div><div>${esc(t.myComment)}</div>` : ''}
-      ${mine ? `<div class="lb">صور الجولة الميدانية</div><div class="ph">${mine}</div>` : ''}
+    const tp = t.placeId ?? wo.placeId;
+    const before = await imgs(t.photoIds, ex, tp);
+    const sup = await imgs(t.supPhotoIds, ex, tp);
+    const mine = await imgs(t.myPhotoIds, ex, tp);
+    const supC = trOf(t, 'sup', lang), myC = trOf(t, 'my', lang);
+    body += `<div class="task"><div class="th"><b>${i + 1}. ${esc(trOf(t, 'text', lang))}</b><span class="st" style="background:${tsc[t.status]}">${L[t.status]}</span></div>
+      ${loc(tp) ? `<div class="meta">📍 ${esc(loc(tp))}</div>` : ''}
+      ${before ? `<div class="lb">${L.before}</div>${before}` : ''}
+      ${!t.hideSupComment && supC ? `<div class="lb">${L.supComment}${wo.supervisorName ? ' (' + esc(wo.supervisorName) + ')' : ''}</div><div>${esc(supC)}</div>` : ''}
+      ${sup ? `<div class="lb">${L.supPhotos}</div>${sup}` : ''}
+      ${!t.hideMyComment && myC ? `<div class="lb">${L.myComment}</div><div>${esc(myC)}</div>` : ''}
+      ${mine ? `<div class="lb">${L.myPhotos}</div>${mine}` : ''}
     </div>`;
   }
-  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
+  const html = `<!DOCTYPE html><html dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"/><style>
     body{font-family:sans-serif;font-size:12px;color:#222;margin:18px}
     .hdr{display:flex;align-items:center;gap:12px;border-bottom:3px solid #7a4b1f;padding-bottom:8px;margin-bottom:10px}.hdr img{height:60px}
     h1{font-size:18px;margin:0;color:#7a4b1f} table{border-collapse:collapse;width:100%;margin-bottom:10px} td{border:1px solid #ccc;padding:5px}
     .task{border:1px solid #ddd;border-radius:6px;padding:8px;margin-bottom:10px;page-break-inside:avoid}
     .th{display:flex;justify-content:space-between;gap:8px}.st{color:#fff;border-radius:8px;padding:1px 8px;font-size:11px;white-space:nowrap}
-    .meta{color:#666;font-size:11px}.lb{color:#7a4b1f;font-weight:bold;margin-top:6px;font-size:11px}
+    .meta{color:#666;font-size:11px}.lb{color:#7a4b1f;font-weight:bold;margin-top:6px;font-size:11px}.loc{font-size:11px;color:#1c7ed6;margin-top:4px}
     .ph{display:flex;flex-wrap:wrap}.ph figure{width:31%;margin:1%}.ph img{width:100%;border-radius:4px}.ph figcaption{font-size:9px;color:#777;text-align:center}
   </style></head><body>
   <div class="hdr">${logo ? `<img src="data:image/jpeg;base64,${logo}"/>` : ''}<div><h1>${esc(title)}</h1><div>${esc(S.projectName)} - ${esc(S.areaName)} | ${fmtDate(Date.now())}</div></div></div>
   <table>
-    <tr><td><b>الجهة المنفذة</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>المشرف المسؤول</b></td><td>${esc(wo.supervisorName || wo.assigneeName)}</td></tr>
-    <tr><td><b>تاريخ الأمر</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>نسبة الإنجاز</b></td><td>${done} من ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
-    ${wo.description ? `<tr><td><b>وصف عام</b></td><td colspan="3">${esc(wo.description)}</td></tr>` : ''}
+    <tr><td><b>${L.company}</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>${L.supervisor}</b></td><td>${esc(wo.supervisorName || wo.assigneeName)}</td></tr>
+    <tr><td><b>${L.date}</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>${L.progress}</b></td><td>${done} ${L.of} ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
+    ${wo.description ? `<tr><td><b>${L.general}</b></td><td colspan="3">${esc(wo.description)}</td></tr>` : ''}
   </table>
   ${body}
-  <p style="margin-top:24px">المشرف العام: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; التوقيع: ____________</p>
+  <p style="margin-top:24px">${L.sign}: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; ${L.signature}: ____________</p>
   </body></html>`;
   const { uri } = await Print.printToFileAsync({ html });
   const dest = EXPORT_DIR + base + '.pdf';
+  await FS.deleteAsync(dest, { idempotent: true });
   await FS.moveAsync({ from: uri, to: dest });
   return dest;
 }
 
 /** تقرير نصي من الذكاء الاصطناعي إلى PDF */
-export async function exportTextReport(d: AppData, title: string, text: string): Promise<string> {
+export async function exportTextReport(d: AppData, title: string, text: string, name?: string): Promise<string> {
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const lines = text.split('\n').map(l => {
     const t = l.trim();
@@ -308,7 +324,8 @@ export async function exportTextReport(d: AppData, title: string, text: string):
     h2,h3,h4{color:#7a4b1f;margin:12px 0 4px} p{margin:3px 0} li{margin:2px 0} .tr{font-family:monospace;white-space:pre;font-size:11px}
   </style></head><body><h1>${esc(title)}</h1><div style="color:#666">${esc(d.settings.projectName)} - ${esc(d.settings.areaName)} | ${fmtDate(Date.now())}</div>${lines}</body></html>`;
   const { uri } = await Print.printToFileAsync({ html });
-  const dest = EXPORT_DIR + `AI_Report_${fmtDate(Date.now())}_${Date.now() % 100000}.pdf`;
+  const dest = EXPORT_DIR + safeName(name || title) + '.pdf';
+  await FS.deleteAsync(dest, { idempotent: true });
   await FS.moveAsync({ from: uri, to: dest });
   return dest;
 }

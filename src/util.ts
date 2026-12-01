@@ -29,6 +29,20 @@ export function placePath(places: Place[], id: string | null | undefined, sep = 
   return out.join(sep);
 }
 
+/** مسار الموقع بالإنجليزي إذا متوفر الاسم الإنجليزي */
+export function placePathEn(places: Place[], id: string | null | undefined, sep = ' / '): string {
+  if (!id) return '';
+  const out: string[] = [];
+  let cur = places.find(p => p.id === id);
+  let guard = 0;
+  while (cur && guard++ < 20) {
+    const nm = cur.nameEn || cur.name;
+    if (cur.kind !== 'area' && cur.kind !== 'site') out.unshift(cur.code && !nm.includes(cur.code) ? `${nm} (${cur.code})` : nm);
+    cur = cur.parentId ? places.find(p => p.id === cur!.parentId) : undefined;
+  }
+  return out.join(sep);
+}
+
 export function placeShort(places: Place[], id: string | null | undefined): string {
   if (!id) return '';
   const p = places.find(x => x.id === id);

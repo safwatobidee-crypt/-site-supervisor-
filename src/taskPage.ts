@@ -7,19 +7,20 @@ import * as FS from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { AppData, WorkOrder, WOTask, Photo } from './types';
 import { EXPORT_DIR, PHOTO_DIR } from './store';
-import { placePath, fmtDate, uid, woTypeLabel } from './util';
+import { placePath, uid } from './util';
+import { L3, PAGE_T, T, trOf, safeName, isRtl } from './i18n';
 
 export const PAGE_MARK = 'site-supervisor-task-page';
 
 export interface PagePhoto { id: string; data: string; at: number } // data = base64 jpeg بدون البادئة
 export interface PageTask {
-  id: string; text: string; place: string; photos: PagePhoto[];
+  id: string; text: string; texts?: string[]; place: string; photos: PagePhoto[];
   status: WOTask['status']; supComment: string; supPhotos: PagePhoto[]; supUpdatedAt?: number;
 }
 export interface PageData {
   mark: string; v: 1; woId: string; number: number; title: string; project: string; area: string;
   company: string; assignee: string; due: string; general: string; from: string; createdAt: number;
-  supervisorName: string; updatedAt?: number; tasks: PageTask[];
+  supervisorName: string; updatedAt?: number; tasks: PageTask[]; lang?: L3; langs?: L3[];
 }
 
 async function small(uri: string, w = 1000): Promise<string | null> {
@@ -30,7 +31,8 @@ async function small(uri: string, w = 1000): Promise<string | null> {
 }
 
 /** يبني ملف الصفحة ويرجع مساره */
-export async function buildTaskPage(d: AppData, wo: WorkOrder): Promise<string> {
+export async function buildTaskPage(d: AppData, wo: WorkOrder, langs: L3[] = ['ar']): Promise<string> {
+  const lang = langs[0] || 'ar';
   const S = d.settings;
   const comp = d.companies.find(c => c.id === wo.companyId);
   const tasks: PageTask[] = [];
@@ -48,18 +50,18 @@ export async function buildTaskPage(d: AppData, wo: WorkOrder): Promise<string> 
       const b = ph ? await small(ph.uri, 900) : null;
       if (b) supPhotos.push({ id: pid, data: b, at: ph!.takenAt });
     }
-    tasks.push({ id: t.id, text: t.text, place: placePath(d.places, t.placeId ?? wo.placeId), photos, status: t.status, supComment: t.supComment, supPhotos, supUpdatedAt: t.supUpdatedAt });
+    const texts = Array.from(new Set(langs.map(l => trOf(t, 'text', l)).filter(Boolean)));
+    tasks.push({ id: t.id, text: t.text, texts, place: placePath(d.places, t.placeId ?? wo.placeId), photos, status: t.status, supComment: t.supComment, supPhotos, supUpdatedAt: t.supUpdatedAt });
   }
   const data: PageData = {
     mark: PAGE_MARK, v: 1, woId: wo.id, number: wo.number,
-    title: `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`,
+    title: `${T[lang].wo} ${T[lang][wo.type]} ${T[lang].no} ${wo.number}`, lang, langs,
     project: S.projectName, area: S.areaName, company: comp?.name || '', assignee: wo.assigneeName,
     due: wo.dueDate, general: wo.description, from: S.supervisorName, createdAt: wo.createdAt,
     supervisorName: wo.supervisorName || wo.assigneeName || '', tasks,
   };
   const html = pageHtml(data);
-  const safe = `${data.title}_${fmtDate(Date.now())}`.replace(/[\\/:*?"<>|\s]+/g, '_');
-  const dest = EXPORT_DIR + safe + '.html';
+  const dest = EXPORT_DIR + safeName(data.title) + '.html';
   await FS.writeAsStringAsync(dest, html);
   return dest;
 }
@@ -109,9 +111,11 @@ export const newTask = (text: string, extra: Partial<WOTask> = {}): WOTask => ({
 });
 
 function pageHtml(data: PageData): string {
+  const lang = data.lang || 'ar';
+  const L = JSON.stringify(PAGE_T[lang]);
   const json = JSON.stringify(data).replace(/<\//g, '<\\/');
   return `<!DOCTYPE html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"/>
+<html lang="${lang}" dir="${isRtl(lang) ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${esc(data.title)}</title>
 <style>
@@ -121,7 +125,7 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .card{background:#fff;border:1px solid #e2dcd4;border-radius:12px;padding:12px;margin-bottom:12px}
 .info div{margin:2px 0;font-size:14px}.muted{color:#6b6b6b;font-size:13px}
 .prog{height:10px;background:#eee;border-radius:5px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;background:#2b8a3e}
-.task h3{margin:0 0 6px;font-size:16px}.num{color:#7a4b1f;font-weight:700}
+.task h3{margin:0 0 6px;font-size:16px;display:flex;gap:6px}.task h3 div+div{font-weight:400}.num{color:#7a4b1f;font-weight:700}
 .st{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.st button{flex:1;min-width:70px;border:1px solid #e2dcd4;background:#fff;border-radius:18px;padding:8px 6px;font-size:14px}
 .st button.on{color:#fff;border-color:transparent}
 .ph{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.ph .w{position:relative;flex:0 0 auto}.ph img{height:96px;border-radius:8px;display:block}
@@ -137,15 +141,17 @@ textarea{min-height:64px}
 </style></head><body>
 <header><h1 id="t"></h1><div class="s" id="sub"></div></header>
 <main id="app"></main>
-<div class="bar"><button class="btn p" id="save">💾 حفظ وإرسال التحديث</button><div class="muted" style="text-align:center;margin-top:6px">بعد الحفظ أرسل الملف لنفس المحادثة في واتساب</div></div>
+<div class="bar"><button class="btn p" id="save"></button><div class="muted" id="hint" style="text-align:center;margin-top:6px"></div></div>
 <div class="toast" id="toast"></div><div class="big" id="big"><img/></div>
 <script id="wo-data" type="application/json">${json}</script>
 <script>
 (function(){
+var L=${L};
 var D=JSON.parse(document.getElementById('wo-data').textContent);
+document.getElementById('save').textContent=L.save;document.getElementById('hint').textContent=L.hint;
 var KEY='wo_'+D.woId+'_'+D.tasks.map(function(t){return t.id}).join(','), app=document.getElementById('app');
 try{var saved=localStorage.getItem(KEY);if(saved){var s=JSON.parse(saved);if((s.updatedAt||0)>(D.updatedAt||0))D=s;}}catch(e){}
-var ST=[['pending','لم يبدأ','#868e96'],['in_progress','جاري','#f08c00'],['done','تم ✓','#2b8a3e'],['blocked','متعذر','#c92a2a']];
+var ST=[['pending',L.pending,'#868e96'],['in_progress',L.in_progress,'#f08c00'],['done',L.st_done,'#2b8a3e'],['blocked',L.blocked,'#c92a2a']];
 function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/\\n/g,'<br>')}
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},2500)}
 function keep(){D.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
@@ -156,20 +162,20 @@ function render(){
   document.getElementById('sub').textContent=[D.project,D.area].filter(Boolean).join(' - ');
   var done=D.tasks.filter(function(t){return t.status==='done'}).length, n=D.tasks.length;
   var h='<div class="card info">'+
-    (D.company?'<div><b>الجهة:</b> '+esc(D.company)+'</div>':'')+
-    (D.due?'<div><b>موعد التنفيذ:</b> '+esc(D.due)+'</div>':'')+
-    (D.from?'<div><b>من المشرف العام:</b> '+esc(D.from)+'</div>':'')+
+    (D.company?'<div><b>'+L.company+':</b> '+esc(D.company)+'</div>':'')+
+    (D.due?'<div><b>'+L.due+':</b> '+esc(D.due)+'</div>':'')+
+    (D.from?'<div><b>'+L.from+':</b> '+esc(D.from)+'</div>':'')+
     (D.general?'<div style="margin-top:6px">'+esc(D.general)+'</div>':'')+
-    '<div class="lbl">اسمك (المشرف المسؤول)</div><input type="text" id="who" value="'+esc(D.supervisorName)+'"/>'+
-    '<div class="prog"><i style="width:'+(n?Math.round(done*100/n):0)+'%"></i></div><div class="muted">منجز '+done+' من '+n+'</div></div>';
+    '<div class="lbl">'+L.name+'</div><input type="text" id="who" value="'+esc(D.supervisorName)+'"/>'+
+    '<div class="prog"><i style="width:'+(n?Math.round(done*100/n):0)+'%"></i></div><div class="muted">'+L.done+' '+done+' '+L.of+' '+n+'</div></div>';
   D.tasks.forEach(function(t,i){
-    h+='<div class="card task"><h3><span class="num">'+(i+1)+'.</span> '+esc(t.text)+'</h3>'+
+    h+='<div class="card task"><h3><span class="num">'+(i+1)+'.</span> '+(t.texts&&t.texts.length?t.texts:[t.text]).map(function(x){return '<div dir="auto">'+esc(x)+'</div>'}).join('')+'</h3>'+
       (t.place?'<div class="muted">📍 '+esc(t.place)+'</div>':'')+
-      (t.photos.length?'<div class="lbl">صور المطلوب</div><div class="ph">'+t.photos.map(function(p){return img(p)}).join('')+'</div>':'')+
+      (t.photos.length?'<div class="lbl">'+L.reqPhotos+'</div><div class="ph">'+t.photos.map(function(p){return img(p)}).join('')+'</div>':'')+
       '<div class="st">'+ST.map(function(s){return '<button data-t="'+i+'" data-s="'+s[0]+'" class="'+(t.status===s[0]?'on':'')+'" style="'+(t.status===s[0]?'background:'+s[2]:'')+'">'+s[1]+'</button>'}).join('')+'</div>'+
-      '<div class="lbl">تعليقك / وش اللي تم</div><textarea data-c="'+i+'" placeholder="مثال: تم التنظيف وإزالة المخلفات">'+esc(t.supComment).replace(/<br>/g,'\\n')+'</textarea>'+
-      '<div class="lbl">صور الإنجاز ('+t.supPhotos.length+')</div><div class="ph">'+t.supPhotos.map(function(p){return img(p,String(i))}).join('')+'</div>'+
-      '<label class="btn" style="margin-top:6px">📷 إضافة صور<input type="file" accept="image/*" multiple data-f="'+i+'" style="display:none"/></label></div>';
+      '<div class="lbl">'+L.comment+'</div><textarea dir="auto" data-c="'+i+'" placeholder="'+esc(L.ph)+'">'+esc(t.supComment).replace(/<br>/g,'\\n')+'</textarea>'+
+      '<div class="lbl">'+L.photos+' ('+t.supPhotos.length+')</div><div class="ph">'+t.supPhotos.map(function(p){return img(p,String(i))}).join('')+'</div>'+
+      '<label class="btn" style="margin-top:6px">'+L.add+'<input type="file" accept="image/*" multiple data-f="'+i+'" style="display:none"/></label></div>';
   });
   app.innerHTML=h;
 }
@@ -182,7 +188,7 @@ function compress(file,cb){
 app.addEventListener('click',function(e){
   var b=e.target.closest('button,img');if(!b)return;
   if(b.dataset.s){var t=D.tasks[+b.dataset.t];t.status=b.dataset.s;t.supUpdatedAt=Date.now();keep();render();}
-  else if(b.dataset.del){var t2=D.tasks[+b.dataset.del];if(confirm('حذف الصورة؟')){t2.supPhotos=t2.supPhotos.filter(function(p){return p.id!==b.dataset.pid});keep();render();}}
+  else if(b.dataset.del){var t2=D.tasks[+b.dataset.del];if(confirm(L.del)){t2.supPhotos=t2.supPhotos.filter(function(p){return p.id!==b.dataset.pid});keep();render();}}
   else if(b.dataset.big){var bg=document.getElementById('big');bg.querySelector('img').src=b.src;bg.style.display='flex';}
 });
 document.getElementById('big').onclick=function(){this.style.display='none'};
@@ -193,8 +199,8 @@ app.addEventListener('input',function(e){
 });
 app.addEventListener('change',function(e){
   var el=e.target;if(!el.dataset.f)return;var t=D.tasks[+el.dataset.f],files=[].slice.call(el.files||[]),left=files.length;
-  if(!left)return;toast('جاري تجهيز الصور…');
-  files.forEach(function(f){compress(f,function(b){if(b)t.supPhotos.push({id:uid(),data:b,at:Date.now()});if(--left===0){t.supUpdatedAt=Date.now();keep();render();toast('تمت إضافة الصور');}})});
+  if(!left)return;toast(L.prep);
+  files.forEach(function(f){compress(f,function(b){if(b)t.supPhotos.push({id:uid(),data:b,at:Date.now()});if(--left===0){t.supUpdatedAt=Date.now();keep();render();toast(L.added);}})});
 });
 document.getElementById('save').onclick=function(){
   keep();
@@ -202,13 +208,13 @@ document.getElementById('save').onclick=function(){
   doc.querySelector('#app').innerHTML='';doc.querySelector('#big img').removeAttribute('src');doc.querySelector('#big').removeAttribute('style');doc.querySelector('#toast').removeAttribute('style');
   doc.querySelector('#wo-data').textContent=JSON.stringify(D).replace(/<\\//g,'<\\\\/');
   var html='<!DOCTYPE html>\\n'+doc.outerHTML;
-  var name=(D.title+'_رد').replace(/[\\\\/:*?"<>|\\s]+/g,'_')+'.html';
+  var name=(D.title+'_'+L.reply).replace(/[\\\\/:*?"<>|\\s]+/g,'_')+'.html';
   var blob=new Blob([html],{type:'text/html'});
   try{var file=new File([blob],name,{type:'text/html'});
     if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:D.title}).catch(function(){dl()});return;}}catch(e){}
   dl();
   function dl(){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
-    toast('انحفظ الملف في التنزيلات: '+name+' — أرسله في واتساب');}
+    toast(L.saved);}
 };
 render();
 })();

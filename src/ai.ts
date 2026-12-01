@@ -209,3 +209,23 @@ ${csv}
 
 المطلوب: ${command || 'اعمل تقرير شامل: ملخص الأرقام، التوزيع حسب الموقع والشركة والحالة، أهم الملاحظات العالية الأولوية، والتوصيات.'}` }], 'medium', 32000);
 }
+
+/** ترجمة مجموعة نصوص دفعة وحدة (أسرع وأرخص من وحدة وحدة) */
+export async function translateBatch(apiKey: string, texts: string[], target: 'ar' | 'en' | 'ur'): Promise<string[]> {
+  if (!texts.length) return [];
+  const lang = target === 'ar' ? 'Arabic (clear Saudi professional Arabic)' : target === 'en' ? 'English' : 'Urdu (اردو script)';
+  const out: string[] = [];
+  for (let i = 0; i < texts.length; i += 60) {
+    const chunk = texts.slice(i, i + 60);
+    const res: any = await client(apiKey).beta.messages.create({
+      model: MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'string' } } } } } },
+      system: `You translate site supervision texts (work orders, snag items, supervisor comments) for a project in Saudi Arabia into ${lang}. Keep unit codes (Q-C05-03, Zone 3) and names unchanged. If a text is already in ${lang}, return it as is. Return exactly one translation per input, same order.`,
+      messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(chunk) }] }],
+    } as any).catch((e: any) => { throw friendly(e); });
+    const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+    const items: string[] = JSON.parse(txt).items || [];
+    chunk.forEach((t, j) => out.push(items[j] ?? t));
+  }
+  return out;
+}
