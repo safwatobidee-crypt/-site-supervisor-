@@ -7,6 +7,7 @@ import { PlacePicker } from '../PlacePicker';
 import { openBook, readSheet, guessMapping, MAP_LABELS, MapKey, ParsedSheet, parseStatus, OpenBook, saveZipImage, sheetToCsv } from '../importer';
 import { importWithCommand, sheetReport, CommandNote } from '../ai';
 import { exportTextReport, shareFile } from '../exporter';
+import { TemplatePicker } from '../TemplatePicker';
 import { uid, placePath } from '../util';
 import { Note, Photo } from '../types';
 
@@ -41,6 +42,7 @@ export default function ImportScreen({ navigation }: any) {
   const [aiDrafts, setAiDrafts] = useState<{ drafts: Draft[]; summary: string } | null>(null);
   const [report, setReport] = useState('');
   const [showMap, setShowMap] = useState(false);
+  const [tplId, setTplId] = useState<string | null>(null);
 
   const choose = async () => {
     const r = await DocumentPicker.getDocumentAsync({ type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv', '*/*'], copyToCacheDirectory: true });
@@ -162,7 +164,7 @@ export default function ImportScreen({ navigation }: any) {
 
   const reportPdf = async () => {
     try {
-      const uri = await exportTextReport(data, `تقرير: ${file?.name || ''}`, report);
+      const uri = await exportTextReport(data, `تقرير: ${file?.name || ''}`, report, undefined, tplId);
       await shareFile(uri, 'application/pdf', 'التقرير');
     } catch (e: any) { Alert.alert('خطأ', e.message); }
   };
@@ -221,6 +223,7 @@ export default function ImportScreen({ navigation }: any) {
               <Card>
                 <H>📊 التقرير</H>
                 <Text selectable style={{ lineHeight: 22 }}>{report}</Text>
+                <TemplatePicker kind="ai" value={tplId} onChange={setTplId} />
                 <Row style={{ marginTop: 8 }}>
                   <Btn title="PDF ومشاركة" icon="📑" onPress={reportPdf} style={{ flex: 1 }} />
                   <Btn kind="ghost" title="إغلاق" onPress={() => setReport('')} />

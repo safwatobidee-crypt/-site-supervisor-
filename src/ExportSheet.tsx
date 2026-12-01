@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import { useStore } from './store';
 import { Sheet, Btn, Chip, Row, Muted, H, Field } from './ui';
 import { fmtDate } from './util';
-import { useNavigation } from '@react-navigation/native';
+import { TemplatePicker } from './TemplatePicker';
 import { Note } from './types';
 import { exportNotes, shareFile, MIME, Fmt, Lang, whatsappText, notesSummaryText } from './exporter';
 
@@ -14,7 +14,7 @@ export function ExportSheet({ visible, onClose, notes, title }: { visible: boole
   const [langs, setLangs] = useState<Lang[]>(['ar', 'en']);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
-  const nav = useNavigation<any>();
+  const [tplId, setTplId] = useState<string | null>(null);
   useEffect(() => { if (visible) setName(`${title || 'قائمة الملاحظات'} ${fmtDate(Date.now())}`); }, [visible, title]);
   const companyIds = Array.from(new Set(notes.map(n => n.companyId).filter(Boolean))) as string[];
   const companies = data.companies.filter(c => companyIds.includes(c.id));
@@ -23,7 +23,7 @@ export function ExportSheet({ visible, onClose, notes, title }: { visible: boole
   const go = async () => {
     setBusy(true);
     try {
-      const uri = await exportNotes(data, notes, fmt, langs.length ? langs : ['ar'], title, name.trim() || undefined);
+      const uri = await exportNotes(data, notes, fmt, langs.length ? langs : ['ar'], title, name.trim() || undefined, tplId);
       await shareFile(uri, MIME[fmt], 'إرسال الملاحظات (اختر واتساب ثم القروب)');
     } catch (e: any) { Alert.alert('خطأ', e.message || String(e)); }
     setBusy(false);
@@ -44,7 +44,7 @@ export function ExportSheet({ visible, onClose, notes, title }: { visible: boole
         <Chip label="اردو" active={langs.includes('ur')} onPress={() => toggle('ur')} />
       </Row>
  <Field label="اسم الملف" value={name} onChangeText={setName} />
-      {fmt === 'pdf' && <Btn small kind="ghost" style={{ marginBottom: 8 }} title="🎨 تعديل تنسيق التقرير (الشعارات، الأسماء)" onPress={() => { onClose(); nav.navigate('Templates', { key: 'notes' }); }} />}
+      {fmt === 'pdf' && <TemplatePicker kind="notes" value={tplId} onChange={setTplId} onNavigate={onClose} />}
       <Btn title="تصدير ومشاركة (واتساب، إيميل…)" icon="📤" onPress={go} loading={busy} />
       <Muted style={{ marginTop: 6 }}>بعد الضغط اختر واتساب ثم القروب أو الشخص المسؤول.</Muted>
       {companies.length > 0 && <H>{'\n'}رسالة نصية مباشرة للمسؤول</H>}

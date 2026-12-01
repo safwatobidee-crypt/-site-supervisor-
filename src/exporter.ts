@@ -7,9 +7,10 @@ import { Linking } from 'react-native';
 import { AppData, Note, WorkOrder } from './types';
 import { EXPORT_DIR } from './store';
 import { L3, T, trOf, isRtl, safeName } from './i18n';
-import { shellHtml, printPdf } from './reportTemplate';
+import { shellHtml, printPdf, resolveTpl, photoGrid, ltr } from './reportTemplate';
 import { stampLogos } from './stamp';
 import { placePathEn } from './util';
+import { placeShort } from './util';
 import { fmtDate, fmtDateTime, placePath, statusLabel, statusLabelEn, priorityLabel, woTypeLabel, mapsLink, cleanPhone } from './util';
 
 export type Lang = 'ar' | 'en' | 'ur';
@@ -61,7 +62,7 @@ export function notesSummaryText(d: AppData, notes: Note[], langs: Lang[] = ['ar
 }
 
 /** تصدير الملاحظات بالصيغة المطلوبة */
-export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: Lang[], title = 'قائمة الملاحظات', fileBase?: string): Promise<string> {
+export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: Lang[], title = 'قائمة الملاحظات', fileBase?: string, tplId?: string | null): Promise<string> {
   const outName = (ext: string) => (fileBase ? safeName(fileBase) + '.' + ext : fileName('SnagList', ext));
   const S = d.settings;
   if (fmt === 'xlsx') {
@@ -100,7 +101,8 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
 
   // صور مصغرة للـ PDF و Word
   const photoMap: Record<string, string> = {};
-  for (const n of notes) for (const pid of n.photoIds.slice(0, 4)) {
+  const tpl = resolveTpl(S, 'notes', tplId);
+  for (const n of notes) for (const pid of n.photoIds.slice(0, fmt === 'pdf' ? 8 : 4)) {
     const ph = d.photos.find(p => p.id === pid);
     if (ph) { const b = await thumbB64(ph.uri); if (b) photoMap[pid] = b; }
   }
@@ -109,19 +111,21 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
 
   if (fmt === 'pdf') {
     const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
-    const html = await shellHtml(d, 'notes', { title, subtitle: `${notes.length} ملاحظة${S.supervisorName ? ' | المشرف: ' + S.supervisorName : ''}`, lang: langs[0] === 'en' && !langs.includes('ar') ? 'en' : 'ar', body: `
-      ${notes.map(n => `<div class="note">
-        <div class="meta"><b>#${n.number}</b> | ${esc(placePath(d.places, n.placeId))} | ${esc(company(d, n.companyId))} | ${fmtDateTime(n.createdAt)}
-        <span class="st" style="background:${n.status === 'closed' ? '#2b8a3e' : n.status === 'commented' ? '#1c7ed6' : '#d9480f'}">${statusLabel[n.status]} / ${statusLabelEn[n.status]}</span></div>
-        ${langs.includes('ar') && n.textAr ? `<div>${esc(n.textAr)}</div>` : ''}
-        ${langs.includes('en') && n.textEn ? `<div class="en">${esc(n.textEn)}</div>` : ''}
-        ${langs.includes('ur') && n.textUr ? `<div class="ur">${esc(n.textUr)}</div>` : ''}
-        ${n.items && n.items.length ? `<ol style="margin:4px 0">${n.items.map(it => `<li>${it.done ? '✅ ' : ''}${esc(it.text)}</li>`).join('')}</ol>` : ''}
+    const stc = (n: Note) => (n.status === 'closed' ? '#2b8a3e' : n.status === 'commented' ? '#1c7ed6' : '#d9480f');
+    const texts = (n: Note) => `${langs.includes('ar') && n.textAr ? `<div>${esc(n.textAr)}</div>` : ''}${langs.includes('en') && n.textEn ? `<div class="en">${esc(n.textEn)}</div>` : ''}${langs.includes('ur') && n.textUr ? `<div>${esc(n.textUr)}</div>` : ''}${n.items && n.items.length ? `<ol style="margin:4px 0">${n.items.map(it => `<li>${it.done ? '✅ ' : ''}${esc(it.text)}</li>`).join('')}</ol>` : ''}`;
+    const grid = (n: Note) => photoGrid(n.photoIds.filter(p => photoMap[p]).map(p => { const ph = d.photos.find(x => x.id === p); return { b64: photoMap[p], date: ph ? fmtDateTime(ph.takenAt) : '', place: placeShort(d.places, ph?.placeId) }; }), tpl);
+    const body = tpl.layout === 'table'
+      ? `<table class="data"><tr><th>#</th><th>الموقع</th><th>الملاحظة</th><th>الحالة</th><th>الصور</th></tr>${notes.map(n => `<tr><td>${n.number}</td><td>${esc(placePath(d.places, n.placeId))}<div class="meta">${esc(company(d, n.companyId))}</div></td><td>${texts(n)}${n.response ? `<div class="meta">الرد: ${esc(n.response)}</div>` : ''}</td><td><span class="st" style="background:${stc(n)}">${statusLabel[n.status]}</span></td><td style="width:34%">${grid(n)}</td></tr>`).join('')}</table>`
+      : notes.map(n => `<div class="note">
+        <div class="th"><b>#${n.number} | ${esc(placePath(d.places, n.placeId))}</b><span class="st" style="background:${stc(n)}">${statusLabel[n.status]} / ${statusLabelEn[n.status]}</span></div>
+        <div class="meta">${esc(company(d, n.companyId))} ${ltr(fmtDateTime(n.createdAt))}</div>
+        ${texts(n)}
         ${n.response ? `<div class="meta">رد الشركة: ${esc(n.response)}</div>` : ''}
         ${n.lat ? `<div class="meta">GPS: <a href="${mapsLink(n.lat, n.lng)}">${n.lat.toFixed(6)}, ${n.lng!.toFixed(6)}</a></div>` : ''}
-        <div class="ph">${n.photoIds.filter(p => photoMap[p]).map(p => `<img src="data:image/jpeg;base64,${photoMap[p]}"/>`).join('')}</div>
-      </div>`).join('')}` });
-    const dest = await printPdf(html, fileBase || fileName('SnagList', 'pdf').replace(/\.pdf$/, ''));
+        ${grid(n)}
+      </div>`).join('');
+    const html = await shellHtml(d, 'notes', { title, subtitle: `${notes.length} ملاحظة`, lang: langs[0] === 'en' && !langs.includes('ar') ? 'en' : 'ar', body }, tpl);
+    const dest = await printPdf(html, fileBase || fileName('SnagList', 'pdf').replace(/\.pdf$/, ''), tpl);
     return dest;
   }
 
@@ -164,15 +168,16 @@ export const MIME: Record<Fmt, string> = {
 };
 
 /** أمر عمل كملف PDF */
-export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string> {
+export async function exportWorkOrder(d: AppData, wo: WorkOrder, tplId?: string | null): Promise<string> {
+  const tpl = resolveTpl(d.settings, 'workorder', tplId);
   const S = d.settings;
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const photos: string[] = [];
   for (const pid of [...wo.photoIds, ...(wo.tasks || []).flatMap(t => t.photoIds)].slice(0, 9)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
   const linked = d.notes.filter(n => wo.noteIds.includes(n.id));
   const html = await shellHtml(d, 'workorder', { title: `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`, body: `
-  <table>
-    <tr><td><b>التاريخ</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>موعد التنفيذ</b></td><td>${esc(wo.dueDate)}</td></tr>
+  <table class="data">
+    <tr><td><b>التاريخ</b></td><td>${ltr(fmtDateTime(wo.createdAt))}</td><td><b>موعد التنفيذ</b></td><td>${esc(wo.dueDate)}</td></tr>
     <tr><td><b>الموقع</b></td><td colspan="3">${esc(placePath(d.places, wo.placeId))}</td></tr>
     <tr><td><b>الجهة المنفذة</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>المسؤول</b></td><td>${esc(wo.assigneeName)} ${esc(wo.assigneePhone)}</td></tr>
     <tr><td><b>المطلوب</b></td><td colspan="3">${esc(wo.description)}</td></tr>
@@ -180,8 +185,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
     ${linked.length && !(wo.tasks || []).length ? `<tr><td><b>ملاحظات مرتبطة</b></td><td colspan="3">${linked.map(n => `#${n.number}: ${esc(n.textAr)}`).join('<br/>')}</td></tr>` : ''}
   </table>
   <div class="ph">${photos.map(b => `<img src="data:image/jpeg;base64,${b}"/>`).join('')}</div>
-` });
-  return printPdf(html, `أمر عمل ${woTypeLabel[wo.type]} ${wo.number} ${fmtDate(Date.now())}`);
+` }, tpl);
+  return printPdf(html, `أمر عمل ${woTypeLabel[wo.type]} ${wo.number} ${fmtDate(Date.now())}`, tpl);
 }
 
 export function workOrderText(d: AppData, wo: WorkOrder) {
@@ -189,7 +194,8 @@ export function workOrderText(d: AppData, wo: WorkOrder) {
 }
 
 /** تقرير إنجاز أمر العمل: تعليقات وصور المشرف + تعليقاتي وصوري (حسب اللي اخترته)، باللغة والاسم المختارين */
-export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xlsx', lang: L3 = 'ar', name?: string): Promise<string> {
+export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xlsx', lang: L3 = 'ar', name?: string, tplId?: string | null): Promise<string> {
+  const tpl = resolveTpl(d.settings, 'workorder', tplId);
   const S = d.settings;
   const L = T[lang];
   const tasks = wo.tasks || [];
@@ -233,11 +239,12 @@ export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xl
       if (!b) continue;
       const g = loc(ph!.placeId ?? fallbackPlace) || '';
       if (!groups[g]) { groups[g] = []; order.push(g); }
-      groups[g].push(`<figure><img src="data:image/jpeg;base64,${b}"/><figcaption>${fmtDateTime(ph!.takenAt)}</figcaption></figure>`);
+      groups[g].push(JSON.stringify({ b64: b, date: fmtDateTime(ph!.takenAt), place: g }));
     }
     if (!order.length) return '';
     const multi = order.length > 1 || (order[0] && order[0] !== loc(fallbackPlace));
-    return order.map(g => `${multi ? `<div class="loc">📍 ${esc(g || L.noLoc)}</div>` : ''}<div class="ph">${groups[g].join('')}</div>`).join('');
+    // لو كل صورة موقعها تحتها ما نحتاج عناوين مواقع فوق المجموعات
+    return order.map(g => `${multi && !tpl.capPlace ? `<div class="loc">📍 ${esc(g || L.noLoc)}</div>` : ''}${photoGrid(groups[g].map(x => JSON.parse(x)), tpl)}`).join('');
   };
   let body = '';
   for (const [i, t] of tasks.entries()) {
@@ -259,16 +266,17 @@ export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xl
   const html = await shellHtml(d, 'workorder', { title, lang, body: `
   <table>
     <tr><td><b>${L.company}</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>${L.supervisor}</b></td><td>${esc(wo.supervisorName || wo.assigneeName)}</td></tr>
-    <tr><td><b>${L.date}</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>${L.progress}</b></td><td>${done} ${L.of} ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
+    <tr><td><b>${L.date}</b></td><td>${ltr(fmtDateTime(wo.createdAt))}</td><td><b>${L.progress}</b></td><td>${done} ${L.of} ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
     ${wo.description ? `<tr><td><b>${L.general}</b></td><td colspan="3">${esc(wo.description)}</td></tr>` : ''}
   </table>
   ${body}
-` });
-  return printPdf(html, base);
+` }, tpl);
+  return printPdf(html, base, tpl);
 }
 
 /** تقرير نصي من الذكاء الاصطناعي إلى PDF */
-export async function exportTextReport(d: AppData, title: string, text: string, name?: string): Promise<string> {
+export async function exportTextReport(d: AppData, title: string, text: string, name?: string, tplId?: string | null): Promise<string> {
+  const tpl = resolveTpl(d.settings, 'ai', tplId);
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const lines = text.split('\n').map(l => {
     const t = l.trim();
@@ -279,6 +287,6 @@ export async function exportTextReport(d: AppData, title: string, text: string, 
     if (/^[-*•]\s+/.test(t)) return `<li>${esc(t.replace(/^[-*•]\s+/, '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</li>`;
     return `<p>${esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`;
   }).join('\n');
-  const html = await shellHtml(d, 'ai', { title, body: lines });
-  return printPdf(html, name || title);
+  const html = await shellHtml(d, 'ai', { title, body: lines }, tpl);
+  return printPdf(html, name || title, tpl);
 }

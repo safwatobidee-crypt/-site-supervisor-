@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, FlatList, Image, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Card, Badge, s, Muted, C } from '../ui';
+import { Btn, Row, Chip, Card, Badge, s, Muted, C, Sheet, H } from '../ui';
+import { Switch } from 'react-native';
 import { PlacePicker } from '../PlacePicker';
 import { ExportSheet } from '../ExportSheet';
 import { placePath, placeShort, statusLabel, statusColor, fmtDateTime, descendants, uid } from '../util';
@@ -50,33 +51,39 @@ export default function NotesScreen({ navigation }: any) {
     ]);
   };
 
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeDel, setMergeDel] = useState(false);
   const merge = () => {
     if (chosen.length < 2) return Alert.alert('حدد ملاحظتين أو أكثر للدمج');
+    setMergeDel(false); setMergeOpen(true);
+  };
+  /** الدمج ينشئ ملاحظة جديدة من نسخ المحدد، والأصل يبقى كما هو إلا إذا اخترت حذفه. وفيه تراجع. */
+  const doMerge = () => {
     const ordered = [...chosen].sort((a, b) => a.number - b.number);
-    const doMerge = (removeOld: boolean) => {
-      const first = ordered[0];
-      const items = ordered.flatMap(n => (n.items && n.items.length ? n.items : [{ id: uid(), text: n.textAr || n.textEn, done: n.status === 'closed' }]));
-      const samePlace = ordered.every(n => n.placeId === first.placeId);
-      const sameComp = ordered.every(n => n.companyId === first.companyId);
-      update(d => {
-        const number = d.counters.note + 1;
-        const merged: Note = {
-          id: uid(), number, placeId: samePlace ? first.placeId : null, companyId: sameComp ? first.companyId : null,
-          textAr: `ملاحظة مدموجة من ${ordered.length} ملاحظات (${ordered.map(n => '#' + n.number).join('، ')})`,
-          textEn: '', textUr: '', category: '', priority: ordered.some(n => n.priority === 'high') ? 'high' : 'medium',
-          status: 'open', response: ordered.map(n => n.response).filter(Boolean).join('\n'),
-          photoIds: Array.from(new Set(ordered.flatMap(n => n.photoIds))), lat: first.lat, lng: first.lng,
-          createdAt: Date.now(), updatedAt: Date.now(), source: 'app', items,
-        };
-        const ids = new Set(ordered.map(n => n.id));
-        return { ...d, counters: { ...d.counters, note: number }, notes: [merged, ...(removeOld ? d.notes.filter(n => !ids.has(n.id)) : d.notes)] };
-      });
-      setSel(null);
-    };
-    Alert.alert(`دمج ${ordered.length} ملاحظات`, 'بتنعمل ملاحظة وحدة فيها كل البنود والصور.', [
-      { text: 'إلغاء' },
-      { text: 'دمج وإبقاء الأصل', onPress: () => doMerge(false) },
-      { text: 'دمج وحذف الأصل', style: 'destructive', onPress: () => doMerge(true) },
+    const first = ordered[0];
+    const items = ordered.flatMap(n => (n.items && n.items.length ? n.items.map(i => ({ ...i, id: uid() })) : [{ id: uid(), text: n.textAr || n.textEn, done: n.status === 'closed' }]));
+    const samePlace = ordered.every(n => n.placeId === first.placeId);
+    const sameComp = ordered.every(n => n.companyId === first.companyId);
+    const mergedId = uid();
+    const removed = mergeDel ? ordered : [];
+    update(d => {
+      const number = d.counters.note + 1;
+      const merged: Note = {
+        id: mergedId, number, placeId: samePlace ? first.placeId : null, companyId: sameComp ? first.companyId : null,
+        textAr: `ملاحظة مدموجة من ${ordered.length} ملاحظات (${ordered.map(n => '#' + n.number).join('، ')})`,
+        textEn: '', textUr: '', category: '', priority: ordered.some(n => n.priority === 'high') ? 'high' : 'medium',
+        status: 'open', response: ordered.map(n => n.response).filter(Boolean).join('\n'),
+        photoIds: Array.from(new Set(ordered.flatMap(n => n.photoIds))), lat: first.lat, lng: first.lng,
+        createdAt: Date.now(), updatedAt: Date.now(), source: 'app', items,
+      };
+      const ids = new Set(removed.map(n => n.id));
+      return { ...d, counters: { ...d.counters, note: number }, notes: [merged, ...d.notes.filter(n => !ids.has(n.id))] };
+    });
+    setMergeOpen(false); setSel(null);
+    Alert.alert('تم الدمج', `انعملت ملاحظة جديدة فيها ${items.length} بند.${removed.length ? `\nوانحذفت ${removed.length} ملاحظة أصلية.` : '\nالملاحظات الأصلية باقية زي ما هي.'}`, [
+      { text: 'تراجع', style: 'destructive', onPress: () => update(d => ({ ...d, notes: [...removed, ...d.notes.filter(n => n.id !== mergedId)] })) },
+      { text: 'فتح الملاحظة', onPress: () => navigation.navigate('NoteEdit', { id: mergedId }) },
+      { text: 'تمام' },
     ]);
   };
 
@@ -156,6 +163,20 @@ export default function NotesScreen({ navigation }: any) {
         }}
       />
       <PlacePicker visible={pick} onClose={() => setPick(false)} onPick={setPlace} title="تصفية حسب الموقع" />
+      <Sheet visible={mergeOpen} onClose={() => setMergeOpen(false)} title={`دمج ${chosen.length} ملاحظات`}>
+        <Muted>بتنعمل ملاحظة جديدة فيها كل الملاحظات المحددة كبنود، مع كل صورها:</Muted>
+        {[...chosen].sort((a, b) => a.number - b.number).map(n => <Text key={n.id} numberOfLines={2} style={{ marginVertical: 3 }}>• #{n.number} {n.textAr || n.textEn}</Text>)}
+        <Card style={{ marginTop: 10, backgroundColor: mergeDel ? '#fff5f5' : '#f3f9f1' }}>
+          <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+            <View style={{ flex: 1 }}>
+              <H>حذف الملاحظات الأصلية؟</H>
+              <Muted>{mergeDel ? 'الأصل بينحذف بعد الدمج (تقدر تتراجع مباشرة بعده).' : 'الأصل يبقى زي ما هو، والدمج نسخة جديدة.'}</Muted>
+            </View>
+            <Switch value={mergeDel} onValueChange={setMergeDel} />
+          </Row>
+        </Card>
+        <Btn title="دمج" icon="🔗" kind={mergeDel ? 'danger' : 'ok'} onPress={doMerge} style={{ marginTop: 10 }} />
+      </Sheet>
       <ExportSheet visible={exp} onClose={() => setExp(false)} notes={selecting && chosen.length ? chosen : notes} title={exportTitle} />
     </View>
   );

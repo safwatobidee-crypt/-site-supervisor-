@@ -13,6 +13,7 @@ import { pickPhotos, saveToGallery } from '../photoService';
 import { translateBatch } from '../ai';
 import { L3, LANG_NAME, T, missing, looksLike, TField } from '../i18n';
 import { fmtDate, placeShort } from '../util';
+import { TemplatePicker } from '../TemplatePicker';
 
 /** صف صور مع إمكانية الاستبعاد من التقرير (وضع التقرير) أو الحذف (ضغط مطول) */
 function Photos({ ids, photos, exclude, onToggle, onRemove, size = 84, selected, label }: { ids: string[]; photos: Photo[]; exclude?: string[]; onToggle?: (id: string) => void; onRemove?: (id: string) => void; size?: number; selected?: Set<string>; label?: (p: Photo) => string }) {
@@ -74,6 +75,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
   const [repLang, setRepLang] = useState<L3>(existing?.reportLang || 'ar');
   const [repFmt, setRepFmt] = useState<'pdf' | 'xlsx'>('pdf');
   const [repName, setRepName] = useState('');
+  const [tplId, setTplId] = useState<string | null>(null);
   const set = (p: Partial<WorkOrder>) => setW(x => ({ ...x, ...p }));
   const setTask = (id: string, p: Partial<WOTask>) => setW(x => ({ ...x, tasks: (x.tasks || []).map(t => (t.id === id ? { ...t, ...p } : t)) }));
   const tasks = w.tasks || [];
@@ -179,7 +181,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
       if (reply.woId !== w.id) throw new Error(`هذا الرد لأمر عمل رقم ${reply.number} مو هذا الأمر. استورده من قائمة أوامر العمل.`);
       const current = save();
       const res = await mergeReply({ ...data, workOrders: data.workOrders.map(x => (x.id === current.id ? current : x)) }, reply);
-      update(d => ({ ...d, photos: [...res.photos, ...d.photos], workOrders: d.workOrders.map(x => (x.id === res.wo.id ? res.wo : x)) }));
+      update(d => ({ ...d, photos: [...res.photos, ...d.photos.map(ph => (ph.id in res.placeUpdates ? { ...ph, placeId: res.placeUpdates[ph.id] } : ph))], workOrders: d.workOrders.map(x => (x.id === res.wo.id ? res.wo : x)) }));
       setW(res.wo);
       const msg = `تحدثت ${res.changed} مهمة، و${res.newPhotos} صورة جديدة من ${reply.supervisorName || 'المشرف'}`;
       const foreign = (res.wo.tasks || []).some(t => t.supComment && !looksLike(t.supComment, 'ar'));
@@ -199,7 +201,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
     setBusy(fmt); setRepSheet(false);
     try {
       saved = await translateTo(saved, repLang, ['text', 'sup', 'my']);
-      const uri = await exportWOReport(data, saved, fmt, repLang, repName.trim() || defaultRepName(repLang));
+      const uri = await exportWOReport(data, saved, fmt, repLang, repName.trim() || defaultRepName(repLang), tplId);
       await shareFile(uri, fmt === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'تقرير الإنجاز');
     } catch (e: any) { Alert.alert('خطأ', e.message || String(e)); }
     setBusy(null);
@@ -349,10 +351,10 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         <Row style={{ marginBottom: 10 }}>{(['ar', 'en', 'ur'] as L3[]).map(l => <Chip key={l} label={LANG_NAME[l]} active={repLang === l} onPress={() => { if (repName === defaultRepName(repLang)) setRepName(defaultRepName(l)); setRepLang(l); }} />)}</Row>
         <H>الصيغة</H>
         <Row style={{ marginBottom: 10 }}><Chip label="PDF مع الصور" active={repFmt === 'pdf'} onPress={() => setRepFmt('pdf')} /><Chip label="Excel" active={repFmt === 'xlsx'} onPress={() => setRepFmt('xlsx')} /></Row>
+        {repFmt === 'pdf' && <TemplatePicker kind="workorder" value={tplId} onChange={setTplId} onNavigate={() => setRepSheet(false)} />}
         <Field label="اسم الملف" value={repName} onChangeText={setRepName} />
         <Muted style={{ marginBottom: 10 }}>المهام والتعليقات تتترجم تلقائياً للغة المختارة، والصور تتجمع حسب موقعها.</Muted>
         <Btn kind="ok" title="إنشاء ومشاركة" icon="📤" onPress={() => report(repFmt)} />
-        <Btn small kind="ghost" style={{ marginTop: 8 }} title="🎨 تعديل التنسيق (الشعارات، جدول الأسماء)" onPress={() => { setRepSheet(false); navigation.navigate('Templates', { key: 'workorder' }); }} />
       </Sheet>
       <PlacePicker visible={!!pick} onClose={() => setPick(null)} allowNone title={pick === 'photos' ? `موقع ${locSel?.size || 0} صورة` : undefined}
         onPick={id => (pick === 'photos' ? assignPlace(id) : pick === 'wo' ? set({ placeId: id }) : pick && setTask(pick, { placeId: id }))} />

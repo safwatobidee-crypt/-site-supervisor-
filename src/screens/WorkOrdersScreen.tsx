@@ -23,9 +23,9 @@ export default function WorkOrdersScreen({ navigation }: any) {
       try {
         const reply = parseTaskPage(await FS.readAsStringAsync(a.uri));
         const res = await mergeReply(d, reply);
-        d = { ...d, photos: [...res.photos, ...d.photos], workOrders: d.workOrders.map(x => (x.id === res.wo.id ? res.wo : x)) };
+        d = { ...d, photos: [...res.photos, ...d.photos.map(ph => (ph.id in res.placeUpdates ? { ...ph, placeId: res.placeUpdates[ph.id] } : ph))], workOrders: d.workOrders.map(x => (x.id === res.wo.id ? res.wo : x)) };
         const add = res;
-        update(dd => ({ ...dd, photos: [...add.photos, ...dd.photos], workOrders: dd.workOrders.map(x => (x.id === add.wo.id ? add.wo : x)) }));
+        update(dd => ({ ...dd, photos: [...add.photos, ...dd.photos.map(ph => (ph.id in add.placeUpdates ? { ...ph, placeId: add.placeUpdates[ph.id] } : ph))], workOrders: dd.workOrders.map(x => (x.id === add.wo.id ? add.wo : x)) }));
         msgs.push(`أمر #${reply.number}: ${res.changed} مهمة محدثة، ${res.newPhotos} صورة`);
       } catch (e: any) { msgs.push(`${a.name}: ${e.message || e}`); }
     }

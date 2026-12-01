@@ -12,15 +12,16 @@ import { L3, PAGE_T, T, trOf, safeName, isRtl } from './i18n';
 
 export const PAGE_MARK = 'site-supervisor-task-page';
 
-export interface PagePhoto { id: string; data: string; at: number } // data = base64 jpeg بدون البادئة
+export interface PagePhoto { id: string; data: string; at: number; placeId?: string | null } // data = base64 jpeg بدون البادئة
 export interface PageTask {
-  id: string; text: string; texts?: string[]; place: string; photos: PagePhoto[];
+  id: string; text: string; texts?: string[]; place: string; placeId?: string | null; photos: PagePhoto[];
   status: WOTask['status']; supComment: string; supPhotos: PagePhoto[]; supUpdatedAt?: number;
 }
 export interface PageData {
   mark: string; v: 1; woId: string; number: number; title: string; project: string; area: string;
   company: string; assignee: string; due: string; general: string; from: string; createdAt: number;
   supervisorName: string; updatedAt?: number; tasks: PageTask[]; lang?: L3; langs?: L3[];
+  places?: { id: string; path: string }[]; // كل مواقع التطبيق عشان المشرف يحدد موقع كل صورة
 }
 
 async function small(uri: string, w = 1000): Promise<string | null> {
@@ -48,10 +49,10 @@ export async function buildTaskPage(d: AppData, wo: WorkOrder, langs: L3[] = ['a
     for (const pid of t.supPhotoIds) {
       const ph = d.photos.find(p => p.id === pid);
       const b = ph ? await small(ph.uri, 900) : null;
-      if (b) supPhotos.push({ id: pid, data: b, at: ph!.takenAt });
+      if (b) supPhotos.push({ id: pid, data: b, at: ph!.takenAt, placeId: ph!.placeId ?? null });
     }
     const texts = Array.from(new Set(langs.map(l => trOf(t, 'text', l)).filter(Boolean)));
-    tasks.push({ id: t.id, text: t.text, texts, place: placePath(d.places, t.placeId ?? wo.placeId), photos, status: t.status, supComment: t.supComment, supPhotos, supUpdatedAt: t.supUpdatedAt });
+    tasks.push({ id: t.id, text: t.text, texts, placeId: t.placeId ?? wo.placeId ?? null, place: placePath(d.places, t.placeId ?? wo.placeId), photos, status: t.status, supComment: t.supComment, supPhotos, supUpdatedAt: t.supUpdatedAt });
   }
   const data: PageData = {
     mark: PAGE_MARK, v: 1, woId: wo.id, number: wo.number,
@@ -59,6 +60,7 @@ export async function buildTaskPage(d: AppData, wo: WorkOrder, langs: L3[] = ['a
     project: S.projectName, area: S.areaName, company: comp?.name || '', assignee: wo.assigneeName,
     due: wo.dueDate, general: wo.description, from: S.supervisorName, createdAt: wo.createdAt,
     supervisorName: wo.supervisorName || wo.assigneeName || '', tasks,
+    places: d.places.filter(p => p.kind !== 'area' && p.kind !== 'site').map(p => ({ id: p.id, path: placePath(d.places, p.id) })).sort((a, b) => a.path.localeCompare(b.path, 'ar')),
   };
   const html = pageHtml(data);
   const dest = EXPORT_DIR + safeName(data.title) + '.html';
@@ -76,22 +78,28 @@ export function parseTaskPage(html: string): PageData {
 }
 
 /** دمج رد المشرف مع أمر العمل: يرجع الأمر المحدّث والصور الجديدة */
-export async function mergeReply(d: AppData, reply: PageData): Promise<{ wo: WorkOrder; photos: Photo[]; newPhotos: number; changed: number }> {
+export async function mergeReply(d: AppData, reply: PageData): Promise<{ wo: WorkOrder; photos: Photo[]; newPhotos: number; changed: number; placeUpdates: Record<string, string | null> }> {
   const wo = d.workOrders.find(w => w.id === reply.woId);
   if (!wo) throw new Error(`أمر العمل رقم ${reply.number} مو موجود في التطبيق (يمكن انحذف)`);
   const known = new Set(d.photos.map(p => p.id));
   const photos: Photo[] = [];
   let changed = 0;
+  const placeUpdates: Record<string, string | null> = {};
+  const validPlace = (id: any) => (id && d.places.some(p => p.id === id) ? id : null);
   const tasks = [];
   for (const t of wo.tasks || []) {
     const r = reply.tasks.find(x => x.id === t.id);
     if (!r) { tasks.push(t); continue; }
     const supPhotoIds = [...t.supPhotoIds];
     for (const p of r.supPhotos || []) {
-      if (known.has(p.id) || supPhotoIds.includes(p.id)) continue;
+      if (known.has(p.id) || supPhotoIds.includes(p.id)) {
+        const cur = d.photos.find(x => x.id === p.id);
+        if (cur && p.placeId !== undefined && validPlace(p.placeId) !== (cur.placeId ?? null)) placeUpdates[p.id] = validPlace(p.placeId);
+        continue;
+      }
       const uri = PHOTO_DIR + p.id + '.jpg';
       await FS.writeAsStringAsync(uri, p.data, { encoding: FS.EncodingType.Base64 });
-      photos.push({ id: p.id, uri, takenAt: p.at || Date.now(), placeId: t.placeId ?? wo.placeId, by: 'supervisor' });
+      photos.push({ id: p.id, uri, takenAt: p.at || Date.now(), placeId: p.placeId !== undefined ? validPlace(p.placeId) : (t.placeId ?? wo.placeId), by: 'supervisor', lightFixed: true });
       supPhotoIds.push(p.id);
     }
     const nt: WOTask = { ...t, status: r.status, supComment: r.supComment || '', supPhotoIds, supUpdatedAt: r.supUpdatedAt || t.supUpdatedAt };
@@ -102,7 +110,7 @@ export async function mergeReply(d: AppData, reply: PageData): Promise<{ wo: Wor
   const anyStarted = tasks.some(t => t.status !== 'pending');
   return {
     wo: { ...wo, tasks, supervisorName: reply.supervisorName || wo.supervisorName, lastReplyAt: Date.now(), updatedAt: Date.now(), status: allDone ? 'done' : anyStarted ? 'in_progress' : wo.status },
-    photos, newPhotos: photos.length, changed,
+    photos, newPhotos: photos.length, changed, placeUpdates,
   };
 }
 
@@ -129,6 +137,8 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .st{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.st button{flex:1;min-width:70px;border:1px solid #e2dcd4;background:#fff;border-radius:18px;padding:8px 6px;font-size:14px}
 .st button.on{color:#fff;border-color:transparent}
 .ph{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.ph .w{position:relative;flex:0 0 auto}.ph img{height:96px;border-radius:8px;display:block}
+.ph .w{width:140px}.ph .w img{width:140px;height:105px;object-fit:cover}.ph .w select{width:140px;font-size:12px;margin-top:3px;padding:4px;border:1px solid #e2dcd4;border-radius:6px;background:#fff}
+select.all{width:100%;padding:8px;font-size:14px;border:1px solid #e2dcd4;border-radius:10px;background:#fff;margin-top:4px}
 .ph .x{position:absolute;top:2px;left:2px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:50%;width:26px;height:26px;font-size:15px}
 textarea,input[type=text]{width:100%;border:1px solid #e2dcd4;border-radius:10px;padding:8px;font-size:15px;font-family:inherit}
 textarea{min-height:64px}
@@ -156,7 +166,9 @@ function esc(t){return String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},2500)}
 function keep(){D.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
-function img(p,del){return '<div class="w"><img src="data:image/jpeg;base64,'+p.data+'" data-big="1"/>'+(del?'<button class="x" data-del="'+del+'" data-pid="'+p.id+'">✕</button>':'')+'</div>'}
+var PL=D.places||[];
+function opts(sel){return '<option value="">'+L.noLoc+'</option>'+PL.map(function(p){return '<option value="'+p.id+'"'+(p.id===sel?' selected':'')+'>'+esc(p.path)+'</option>'}).join('')}
+function img(p,del){return '<div class="w"><img src="data:image/jpeg;base64,'+p.data+'" data-big="1"/>'+(del?'<button class="x" data-del="'+del+'" data-pid="'+p.id+'">✕</button>'+(PL.length?'<select data-pl="'+del+'" data-pid="'+p.id+'">'+opts(p.placeId)+'</select>':''):'')+'</div>'}
 function render(){
   document.getElementById('t').textContent=D.title;
   document.getElementById('sub').textContent=[D.project,D.area].filter(Boolean).join(' - ');
@@ -175,6 +187,7 @@ function render(){
       '<div class="st">'+ST.map(function(s){return '<button data-t="'+i+'" data-s="'+s[0]+'" class="'+(t.status===s[0]?'on':'')+'" style="'+(t.status===s[0]?'background:'+s[2]:'')+'">'+s[1]+'</button>'}).join('')+'</div>'+
       '<div class="lbl">'+L.comment+'</div><textarea dir="auto" data-c="'+i+'" placeholder="'+esc(L.ph)+'">'+esc(t.supComment).replace(/<br>/g,'\\n')+'</textarea>'+
       '<div class="lbl">'+L.photos+' ('+t.supPhotos.length+')</div><div class="ph">'+t.supPhotos.map(function(p){return img(p,String(i))}).join('')+'</div>'+
+      (PL.length&&t.supPhotos.length?'<div class="lbl">'+L.allLoc+'</div><select class="all" data-pla="'+i+'"><option value="-">—</option>'+opts(null).replace('<option value="">','<option value="" >')+'</select>':'')+
       '<label class="btn" style="margin-top:6px">'+L.add+'<input type="file" accept="image/*" multiple data-f="'+i+'" style="display:none"/></label></div>';
   });
   app.innerHTML=h;
@@ -198,9 +211,12 @@ app.addEventListener('input',function(e){
   if(el.id==='who'){D.supervisorName=el.value;keep();}
 });
 app.addEventListener('change',function(e){
-  var el=e.target;if(!el.dataset.f)return;var t=D.tasks[+el.dataset.f],files=[].slice.call(el.files||[]),left=files.length;
+  var el=e.target;
+  if(el.dataset.pl!==undefined){var tt=D.tasks[+el.dataset.pl];tt.supPhotos.forEach(function(p){if(p.id===el.dataset.pid)p.placeId=el.value||null});tt.supUpdatedAt=Date.now();keep();return;}
+  if(el.dataset.pla!==undefined){if(el.value==='-')return;var t3=D.tasks[+el.dataset.pla];t3.supPhotos.forEach(function(p){p.placeId=el.value||null});t3.supUpdatedAt=Date.now();keep();render();return;}
+  if(!el.dataset.f)return;var t=D.tasks[+el.dataset.f],files=[].slice.call(el.files||[]),left=files.length;
   if(!left)return;toast(L.prep);
-  files.forEach(function(f){compress(f,function(b){if(b)t.supPhotos.push({id:uid(),data:b,at:Date.now()});if(--left===0){t.supUpdatedAt=Date.now();keep();render();toast(L.added);}})});
+  files.forEach(function(f){compress(f,function(b){if(b)t.supPhotos.push({id:uid(),data:b,at:Date.now(),placeId:t.placeId||null});if(--left===0){t.supUpdatedAt=Date.now();keep();render();toast(L.added);}})});
 });
 document.getElementById('save').onclick=function(){
   keep();

@@ -168,22 +168,45 @@ export type TplKey = 'notes' | 'workorder' | 'daily' | 'ai';
 /** شخص في جدول فريق العمل الثابت (مدير الموقع، المشرفين…) */
 export interface TeamMember { id: string; name: string; title: string; phone?: string }
 
-/** تنسيق تقرير PDF */
+/** تنسيق تقرير PDF (قالب محفوظ باسم) */
 export interface ReportTemplate {
-  logoIds: string[] | 'all' | 'none'; // شعارات الختم اللي تظهر بالترويسة
-  logoLayout: 'spread' | 'start' | 'center'; // توزيع الشعارات
-  logoHeight: number; // 30 - 110
-  color: string; // اللون الرئيسي
-  title: string; // عنوان مخصص (فارغ = حسب نوع التقرير)
+  // الصفحة
+  page: 'A4' | 'A3' | 'Letter';
+  landscape: boolean;
+  marginMm: number; // 5 - 30
+  // الترويسة
+  logoIds: string[] | 'all' | 'none';
+  logoPos: 'above' | 'beside'; // فوق العنوان أو بجانبه
+  logoLayout: 'spread' | 'start' | 'center' | 'end';
+  logoHeight: number; // 30 - 120
+  headerStyle: 'line' | 'band' | 'boxed' | 'plain'; // خط تحت / شريط ملون / إطار / بدون
+  titleAlign: 'start' | 'center' | 'end';
+  titleSize: number; // 14 - 32
+  title: string;
   subtitle: string;
-  showInfo: boolean; // سطر المشروع والتاريخ
-  teamTable: 'none' | 'top' | 'bottom'; // جدول فريق العمل
-  teamIds: string[] | 'all';
-  signatures: boolean; // عمود توقيع بجدول الفريق
+  showInfo: boolean;
+  // الألوان والخط
+  color: string;
+  textColor: string;
+  font: 'sans' | 'naskh' | 'kufi' | 'serif';
+  fontScale: number;
+  // المحتوى
+  layout: 'cards' | 'table'; // بطاقات أو جدول
+  border: 'rounded' | 'square' | 'none';
+  zebra: boolean;
   photoCols: 2 | 3 | 4;
+  photoHeight: number; // 0 = حسب الصورة، أو ارتفاع ثابت
+  capDate: boolean;
+  capPlace: boolean;
+  // فريق العمل
+  teamTable: 'none' | 'top' | 'bottom';
+  teamIds: string[] | 'all';
+  signatures: boolean;
   footer: string;
-  fontScale: number; // 0.85 - 1.3
 }
+
+/** قالب محفوظ: اسم + أنواع التقارير اللي يظهر لها */
+export interface TemplateDef extends ReportTemplate { id: string; name: string; kinds: TplKey[] }
 
 export interface Settings {
   supervisorName: string;
@@ -195,7 +218,9 @@ export interface Settings {
   stamp: StampSettings;
   currentPlaceId: string | null;
   team?: TeamMember[];
-  templates?: Partial<Record<TplKey, Partial<ReportTemplate>>>;
+  templates?: Partial<Record<TplKey, Partial<ReportTemplate>>>; // قديم
+  tplLib?: TemplateDef[];
+  tplDefault?: Partial<Record<TplKey, string>>;
 }
 
 export interface AppData {
