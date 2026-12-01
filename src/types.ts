@@ -35,6 +35,8 @@ export interface Photo {
   placeId?: string | null;
   width?: number;
   height?: number;
+  by?: 'me' | 'supervisor' | 'import'; // مين صوّرها
+  caption?: string;
 }
 
 export type NoteStatus = 'open' | 'commented' | 'closed';
@@ -58,10 +60,34 @@ export interface Note {
   updatedAt: number;
   source: 'app' | 'import' | 'ai';
   extra?: Record<string, string>; // أعمدة إضافية من ملف السناق لست المستورد
+  items?: NoteItem[]; // ملاحظة فيها أكثر من بند / أمر
 }
+
+export interface NoteItem { id: string; text: string; done: boolean }
 
 export type WorkOrderType = 'cleaning' | 'maintenance' | 'other';
 export type WorkOrderStatus = 'new' | 'sent' | 'in_progress' | 'done';
+
+export type TaskStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
+
+/** مهمة داخل أمر العمل: المشرف يحدثها من صفحة HTML وأنا أضيف تعليقي وصوري */
+export interface WOTask {
+  id: string;
+  text: string;
+  photoIds: string[]; // صور توضيحية مني للمهمة
+  noteId?: string;
+  placeId?: string | null;
+  status: TaskStatus;
+  supComment: string; // تعليق المشرف
+  supPhotoIds: string[]; // صور المشرف
+  supUpdatedAt?: number;
+  myComment: string; // تعليقي بعد النزول الميداني
+  myPhotoIds: string[]; // صوري الميدانية
+  // اختيارات التقرير
+  reportExclude?: string[]; // صور مستبعدة من التقرير
+  hideSupComment?: boolean;
+  hideMyComment?: boolean;
+}
 
 export interface WorkOrder {
   id: string;
@@ -78,6 +104,10 @@ export interface WorkOrder {
   noteIds: string[];
   createdAt: number;
   updatedAt: number;
+  tasks?: WOTask[];
+  supervisorName?: string; // اسم المشرف من آخر رد
+  lastReplyAt?: number;
+  sentAt?: number;
 }
 
 export interface DocFile {

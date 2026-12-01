@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Image, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, ScrollView, Image, TouchableOpacity, Alert, TextInput } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useStore } from '../store';
@@ -24,6 +24,7 @@ export default function NoteEditScreen({ route, navigation }: any) {
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [exp, setExp] = useState(false);
+  const [newItem, setNewItem] = useState('');
   const set = (p: Partial<Note>) => setN(x => ({ ...x, ...p }));
 
   useEffect(() => {
@@ -119,6 +120,23 @@ export default function NoteEditScreen({ route, navigation }: any) {
       <Field label="English" value={n.textEn} onChangeText={t => set({ textEn: t })} multiline style={{ textAlign: 'left', writingDirection: 'ltr' }} />
       <Field label="اردو" value={n.textUr} onChangeText={t => set({ textUr: t })} multiline />
 
+      <H>البنود / الأوامر داخل الملاحظة ({(n.items || []).length})</H>
+      {(n.items || []).map((it, i) => (
+        <Row key={it.id} style={{ flexWrap: 'nowrap', marginBottom: 6 }}>
+          <TouchableOpacity onPress={() => set({ items: (n.items || []).map(x => (x.id === it.id ? { ...x, done: !x.done } : x)) })}><Text style={{ fontSize: 22 }}>{it.done ? '☑' : '☐'}</Text></TouchableOpacity>
+          <TextInput value={it.text} multiline onChangeText={t => set({ items: (n.items || []).map(x => (x.id === it.id ? { ...x, text: t } : x)) })}
+            style={[s.input, { flex: 1, textDecorationLine: it.done ? 'line-through' : 'none' }]} />
+          <TouchableOpacity hitSlop={8} onPress={() => set({ items: (n.items || []).filter(x => x.id !== it.id) })}><Text style={{ fontSize: 18 }}>🗑</Text></TouchableOpacity>
+        </Row>
+      ))}
+      <Row style={{ flexWrap: 'nowrap', marginBottom: 12 }}>
+        <TextInput value={newItem} onChangeText={setNewItem} placeholder="أضف بند (كل سطر بند)" placeholderTextColor="#999" multiline style={[s.input, { flex: 1 }]} />
+        <Btn small title="＋" disabled={!newItem.trim()} onPress={() => {
+          const lines = newItem.split('\n').map(l => l.trim()).filter(Boolean);
+          set({ items: [...(n.items || []), ...lines.map(t => ({ id: uid(), text: t, done: false }))] }); setNewItem('');
+        }} />
+      </Row>
+
       <H>الأولوية</H>
       <Row style={{ marginBottom: 10 }}>
         {(['low', 'medium', 'high'] as const).map(p => <Chip key={p} label={priorityLabel[p]} active={n.priority === p} onPress={() => set({ priority: p })} />)}
@@ -141,7 +159,7 @@ export default function NoteEditScreen({ route, navigation }: any) {
         <Btn title="حفظ وإرسال" kind="ok" onPress={() => { save(false); setExp(true); }} style={{ flex: 1 }} />
       </Row>
       <Row style={{ marginTop: 8 }}>
-        <Btn kind="light" title="أمر عمل من هذه الملاحظة" onPress={() => { save(false); navigation.navigate('WorkOrderEdit', { noteIds: [n.id], photoIds: n.photoIds, placeId: n.placeId, companyId: n.companyId, description: n.textAr }); }} />
+        <Btn kind="light" title="أمر عمل من هذه الملاحظة" onPress={() => { save(false); navigation.navigate('WorkOrderEdit', { noteIds: [n.id], placeId: n.placeId, companyId: n.companyId }); }} />
         {existing && <Btn kind="danger" title="حذف" onPress={() => Alert.alert('حذف الملاحظة؟', '', [{ text: 'إلغاء' }, { text: 'حذف', style: 'destructive', onPress: () => { update(d => ({ ...d, notes: d.notes.filter(x => x.id !== n.id) })); navigation.goBack(); } }])} />}
       </Row>
 

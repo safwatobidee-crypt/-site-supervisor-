@@ -146,3 +146,66 @@ export async function extractNotes(apiKey: string, docs: DocFile[]): Promise<Ext
   const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
   return JSON.parse(txt).notes || [];
 }
+
+export interface CommandNote { rows: number[]; textAr: string; textEn: string; location: string; company: string; priority: 'low' | 'medium' | 'high'; status: 'open' | 'closed' | 'commented'; response: string; items: string[] }
+
+/** تنفيذ أمر المستخدم على جدول السناق لست قبل الاستيراد (تصفية، ترجمة، دمج، تقسيم…) */
+export async function importWithCommand(apiKey: string, fileName: string, csv: string, command: string, places: string[], companies: string[]): Promise<{ notes: CommandNote[]; summary: string }> {
+  const content = [{ type: 'text', text:
+`ملف: "${fileName}"
+الجدول (عمود ROW رقم الصف، IMAGES عدد الصور المرفقة بالصف):
+${csv}
+
+المواقع المعروفة في التطبيق: ${places.slice(0, 200).join(' | ')}
+الشركات المعروفة: ${companies.join(' | ') || 'لا يوجد'}
+
+أمر المستخدم: ${command || 'استورد كل الملاحظات كما هي'}
+
+نفّذ الأمر وأرجع الملاحظات اللي لازم تنضاف للتطبيق. لكل ملاحظة اذكر أرقام الصفوف (ROW) اللي جات منها في rows حتى تنربط صورها. لو الأمر يطلب دمج عدة صفوف في ملاحظة وحدة حط البنود في items. textAr بالعربي دائماً (ترجم لو الأصل إنجليزي) و textEn بالإنجليزي. location و company اكتبها بأقرب اسم من القوائم المعروفة إذا تطابقت. summary: جملة أو جملتين عن اللي سويته.` }];
+  const res: any = await client(apiKey).beta.messages.create({
+    model: MODEL,
+    max_tokens: 64000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: {
+      effort: 'medium',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object', additionalProperties: false, required: ['notes', 'summary'],
+          properties: {
+            summary: { type: 'string' },
+            notes: {
+              type: 'array', items: {
+                type: 'object', additionalProperties: false,
+                required: ['rows', 'textAr', 'textEn', 'location', 'company', 'priority', 'status', 'response', 'items'],
+                properties: {
+                  rows: { type: 'array', items: { type: 'integer' } },
+                  textAr: { type: 'string' }, textEn: { type: 'string' }, location: { type: 'string' }, company: { type: 'string' },
+                  priority: { type: 'string', enum: ['low', 'medium', 'high'] }, status: { type: 'string', enum: ['open', 'closed', 'commented'] },
+                  response: { type: 'string' }, items: { type: 'array', items: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    system: SYS,
+    messages: [{ role: 'user', content }],
+  } as any).catch((e: any) => { throw friendly(e); });
+  if (res.stop_reason === 'refusal') throw new Error('رفض النموذج الطلب');
+  if (res.stop_reason === 'max_tokens') throw new Error('الملف كبير جداً على أمر واحد. جرّب تقسمه (مثلاً: "الزون 1 فقط") أو استورد بدون أمر.');
+  const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  const j = JSON.parse(txt);
+  return { notes: j.notes || [], summary: j.summary || '' };
+}
+
+/** تحليل ملف السناق لست وكتابة تقرير حسب أمر المستخدم */
+export async function sheetReport(apiKey: string, fileName: string, csv: string, command: string): Promise<string> {
+  return ask(apiKey, SYS + '\nاكتب التقرير بتنسيق Markdown بسيط (عناوين #، نقاط -، **عريض**). لا تستخدم جداول معقدة.', [{ type: 'text', text:
+`ملف السناق لست "${fileName}":
+${csv}
+
+المطلوب: ${command || 'اعمل تقرير شامل: ملخص الأرقام، التوزيع حسب الموقع والشركة والحالة، أهم الملاحظات العالية الأولوية، والتوصيات.'}` }], 'medium', 32000);
+}

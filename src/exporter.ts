@@ -46,11 +46,13 @@ export async function whatsappText(phone: string, text: string) {
   try { await Linking.openURL(url); } catch { await Linking.openURL(`https://wa.me/${p}?text=${encodeURIComponent(text)}`); }
 }
 
+const itemsText = (n: Note) => (n.items && n.items.length ? '\n' + n.items.map((it, i) => `${it.done ? '✅' : '▫️'} ${i + 1}. ${it.text}`).join('\n') : '');
+
 export function notesSummaryText(d: AppData, notes: Note[], langs: Lang[] = ['ar']) {
   const head = `ملاحظات ${d.settings.projectName} - ${d.settings.areaName}\nالتاريخ: ${fmtDate(Date.now())}${d.settings.supervisorName ? '\nالمشرف: ' + d.settings.supervisorName : ''}\n`;
   const body = notes.map(n => {
     const loc = placePath(d.places, n.placeId);
-    return `\n#${n.number} | ${loc}\n${noteText(n, langs).join('\n')}\nالحالة: ${statusLabel[n.status]}${n.lat ? '\n' + mapsLink(n.lat, n.lng) : ''}`;
+    return `\n#${n.number} | ${loc}\n${noteText(n, langs).join('\n')}${itemsText(n)}\nالحالة: ${statusLabel[n.status]}${n.lat ? '\n' + mapsLink(n.lat, n.lng) : ''}`;
   }).join('\n');
   return head + body + '\n\nفضلاً الرد برقم الملاحظة + (تم الإغلاق / ملاحظتكم).';
 }
@@ -70,6 +72,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
       if (langs.includes('ar')) r['الملاحظة (عربي)'] = n.textAr;
       if (langs.includes('en')) r['Observation (English)'] = n.textEn;
       if (langs.includes('ur')) r['مشاہدہ (اردو)'] = n.textUr;
+      if (n.items && n.items.length) r['البنود Items'] = n.items.map((it, i) => `${i + 1}. ${it.text}${it.done ? ' ✓' : ''}`).join('\n');
       r['الأولوية Priority'] = priorityLabel[n.priority];
       r['الحالة Status'] = `${statusLabel[n.status]} / ${statusLabelEn[n.status]}`;
       r['رد الشركة Response'] = n.response;
@@ -118,6 +121,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
         ${langs.includes('ar') && n.textAr ? `<div>${esc(n.textAr)}</div>` : ''}
         ${langs.includes('en') && n.textEn ? `<div class="en">${esc(n.textEn)}</div>` : ''}
         ${langs.includes('ur') && n.textUr ? `<div class="ur">${esc(n.textUr)}</div>` : ''}
+        ${n.items && n.items.length ? `<ol style="margin:4px 0">${n.items.map(it => `<li>${it.done ? '✅ ' : ''}${esc(it.text)}</li>`).join('')}</ol>` : ''}
         ${n.response ? `<div class="meta">رد الشركة: ${esc(n.response)}</div>` : ''}
         ${n.lat ? `<div class="meta">GPS: <a href="${mapsLink(n.lat, n.lng)}">${n.lat.toFixed(6)}, ${n.lng!.toFixed(6)}</a></div>` : ''}
         <div class="ph">${n.photoIds.filter(p => photoMap[p]).map(p => `<img src="data:image/jpeg;base64,${photoMap[p]}"/>`).join('')}</div>
@@ -143,7 +147,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
       new TableRow({ tableHeader: true, children: headers.map(h => cell(h, true)) }),
       ...notes.map(n => new TableRow({ children: [
         cell(String(n.number)), cell(placePath(d.places, n.placeId)), cell(company(d, n.companyId)),
-        ...(langs.includes('ar') ? [cell(n.textAr)] : []), ...(langs.includes('en') ? [cell(n.textEn)] : []), ...(langs.includes('ur') ? [cell(n.textUr)] : []),
+        ...(langs.includes('ar') ? [cell(n.textAr + (n.items && n.items.length ? '\n' + n.items.map((it, i) => `${i + 1}. ${it.text}`).join('\n') : ''))] : []), ...(langs.includes('en') ? [cell(n.textEn)] : []), ...(langs.includes('ur') ? [cell(n.textUr)] : []),
         cell(statusLabel[n.status]), cell(n.response),
       ] })),
     ],
@@ -172,7 +176,7 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
   const S = d.settings;
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const photos: string[] = [];
-  for (const pid of wo.photoIds.slice(0, 6)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
+  for (const pid of [...wo.photoIds, ...(wo.tasks || []).flatMap(t => t.photoIds)].slice(0, 9)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
   const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
   const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
   const linked = d.notes.filter(n => wo.noteIds.includes(n.id));
@@ -187,7 +191,8 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
     <tr><td><b>الموقع</b></td><td colspan="3">${esc(placePath(d.places, wo.placeId))}</td></tr>
     <tr><td><b>الجهة المنفذة</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>المسؤول</b></td><td>${esc(wo.assigneeName)} ${esc(wo.assigneePhone)}</td></tr>
     <tr><td><b>المطلوب</b></td><td colspan="3">${esc(wo.description)}</td></tr>
-    ${linked.length ? `<tr><td><b>ملاحظات مرتبطة</b></td><td colspan="3">${linked.map(n => `#${n.number}: ${esc(n.textAr)}`).join('<br/>')}</td></tr>` : ''}
+    ${(wo.tasks || []).length ? `<tr><td><b>المهام</b></td><td colspan="3">${(wo.tasks || []).map((t, i) => `${i + 1}. ${esc(t.text)}`).join('<br/>')}</td></tr>` : ''}
+    ${linked.length && !(wo.tasks || []).length ? `<tr><td><b>ملاحظات مرتبطة</b></td><td colspan="3">${linked.map(n => `#${n.number}: ${esc(n.textAr)}`).join('<br/>')}</td></tr>` : ''}
   </table>
   <div class="ph">${photos.map(b => `<img src="data:image/jpeg;base64,${b}"/>`).join('')}</div>
   <p style="margin-top:30px">المشرف: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; التوقيع: ____________</p>
@@ -199,5 +204,111 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder): Promise<string
 }
 
 export function workOrderText(d: AppData, wo: WorkOrder) {
-  return `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}\n${d.settings.projectName} - ${d.settings.areaName}\nالموقع: ${placePath(d.places, wo.placeId)}\nالمطلوب: ${wo.description}${wo.dueDate ? '\nموعد التنفيذ: ' + wo.dueDate : ''}\n\nفضلاً تأكيد الاستلام والرد بعد التنفيذ مع صورة.`;
+  return `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}\n${d.settings.projectName} - ${d.settings.areaName}\nالموقع: ${placePath(d.places, wo.placeId)}${wo.description ? '\nالمطلوب: ' + wo.description : ''}${(wo.tasks || []).length ? '\n\nالمهام:\n' + (wo.tasks || []).map((t, i) => `${i + 1}. ${t.text}`).join('\n') : ''}${wo.dueDate ? '\nموعد التنفيذ: ' + wo.dueDate : ''}\n\nفضلاً تأكيد الاستلام والرد بعد التنفيذ مع صورة.`;
+}
+
+/** تقرير إنجاز أمر العمل: تعليقات وصور المشرف + تعليقاتي وصوري (حسب اللي اخترته) */
+export async function exportWOReport(d: AppData, wo: WorkOrder, fmt: 'pdf' | 'xlsx'): Promise<string> {
+  const S = d.settings;
+  const tasks = wo.tasks || [];
+  const tsl: Record<string, string> = { pending: 'لم يبدأ', in_progress: 'جاري', done: 'تم', blocked: 'متعذر' };
+  const tsc: Record<string, string> = { pending: '#868e96', in_progress: '#f08c00', done: '#2b8a3e', blocked: '#c92a2a' };
+  const done = tasks.filter(t => t.status === 'done').length;
+  const title = `تقرير إنجاز - أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`;
+  const base = `Report_WO${wo.number}_${fmtDate(Date.now())}`;
+
+  if (fmt === 'xlsx') {
+    const rows = tasks.map((t, i) => ({
+      '#': i + 1,
+      'المهمة Task': t.text,
+      'الموقع Location': placePath(d.places, t.placeId ?? wo.placeId),
+      'الحالة Status': tsl[t.status],
+      'تعليق المشرف Supervisor comment': t.hideSupComment ? '' : t.supComment,
+      'صور المشرف': t.supPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
+      'تعليقي Inspector comment': t.hideMyComment ? '' : t.myComment,
+      'صوري': t.myPhotoIds.filter(p => !(t.reportExclude || []).includes(p)).length,
+      'آخر تحديث': t.supUpdatedAt ? fmtDateTime(t.supUpdatedAt) : '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 4 }, { wch: 45 }, { wch: 22 }, { wch: 10 }, { wch: 45 }, { wch: 10 }, { wch: 45 }, { wch: 8 }, { wch: 18 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] } as any;
+    XLSX.utils.book_append_sheet(wb, ws, 'Report');
+    const uri = EXPORT_DIR + base + '.xlsx';
+    await FS.writeAsStringAsync(uri, XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), { encoding: FS.EncodingType.Base64 });
+    return uri;
+  }
+
+  const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
+  const logoSrc = S.stamp.logos?.[0]?.uri || S.stamp.logoUri;
+  const logo = logoSrc ? await thumbB64(logoSrc, 200) : null;
+  const imgs = async (ids: string[], ex: string[]) => {
+    const out: string[] = [];
+    for (const id of ids) {
+      if (ex.includes(id)) continue;
+      const ph = d.photos.find(p => p.id === id);
+      const b = ph ? await thumbB64(ph.uri, 800) : null;
+      if (b) out.push(`<figure><img src="data:image/jpeg;base64,${b}"/><figcaption>${fmtDateTime(ph!.takenAt)}</figcaption></figure>`);
+    }
+    return out.join('');
+  };
+  let body = '';
+  for (const [i, t] of tasks.entries()) {
+    const ex = t.reportExclude || [];
+    const before = await imgs(t.photoIds, ex);
+    const sup = await imgs(t.supPhotoIds, ex);
+    const mine = await imgs(t.myPhotoIds, ex);
+    body += `<div class="task"><div class="th"><b>${i + 1}. ${esc(t.text)}</b><span class="st" style="background:${tsc[t.status]}">${tsl[t.status]}</span></div>
+      <div class="meta">${esc(placePath(d.places, t.placeId ?? wo.placeId))}</div>
+      ${before ? `<div class="lb">قبل / المطلوب</div><div class="ph">${before}</div>` : ''}
+      ${!t.hideSupComment && t.supComment ? `<div class="lb">تعليق المشرف${wo.supervisorName ? ' (' + esc(wo.supervisorName) + ')' : ''}</div><div>${esc(t.supComment)}</div>` : ''}
+      ${sup ? `<div class="lb">صور الإنجاز من المشرف</div><div class="ph">${sup}</div>` : ''}
+      ${!t.hideMyComment && t.myComment ? `<div class="lb">ملاحظة الجولة الميدانية</div><div>${esc(t.myComment)}</div>` : ''}
+      ${mine ? `<div class="lb">صور الجولة الميدانية</div><div class="ph">${mine}</div>` : ''}
+    </div>`;
+  }
+  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
+    body{font-family:sans-serif;font-size:12px;color:#222;margin:18px}
+    .hdr{display:flex;align-items:center;gap:12px;border-bottom:3px solid #7a4b1f;padding-bottom:8px;margin-bottom:10px}.hdr img{height:60px}
+    h1{font-size:18px;margin:0;color:#7a4b1f} table{border-collapse:collapse;width:100%;margin-bottom:10px} td{border:1px solid #ccc;padding:5px}
+    .task{border:1px solid #ddd;border-radius:6px;padding:8px;margin-bottom:10px;page-break-inside:avoid}
+    .th{display:flex;justify-content:space-between;gap:8px}.st{color:#fff;border-radius:8px;padding:1px 8px;font-size:11px;white-space:nowrap}
+    .meta{color:#666;font-size:11px}.lb{color:#7a4b1f;font-weight:bold;margin-top:6px;font-size:11px}
+    .ph{display:flex;flex-wrap:wrap}.ph figure{width:31%;margin:1%}.ph img{width:100%;border-radius:4px}.ph figcaption{font-size:9px;color:#777;text-align:center}
+  </style></head><body>
+  <div class="hdr">${logo ? `<img src="data:image/jpeg;base64,${logo}"/>` : ''}<div><h1>${esc(title)}</h1><div>${esc(S.projectName)} - ${esc(S.areaName)} | ${fmtDate(Date.now())}</div></div></div>
+  <table>
+    <tr><td><b>الجهة المنفذة</b></td><td>${esc(company(d, wo.companyId))}</td><td><b>المشرف المسؤول</b></td><td>${esc(wo.supervisorName || wo.assigneeName)}</td></tr>
+    <tr><td><b>تاريخ الأمر</b></td><td>${fmtDateTime(wo.createdAt)}</td><td><b>نسبة الإنجاز</b></td><td>${done} من ${tasks.length} (${tasks.length ? Math.round(done * 100 / tasks.length) : 0}%)</td></tr>
+    ${wo.description ? `<tr><td><b>وصف عام</b></td><td colspan="3">${esc(wo.description)}</td></tr>` : ''}
+  </table>
+  ${body}
+  <p style="margin-top:24px">المشرف العام: ${esc(S.supervisorName)} &nbsp;&nbsp;&nbsp; التوقيع: ____________</p>
+  </body></html>`;
+  const { uri } = await Print.printToFileAsync({ html });
+  const dest = EXPORT_DIR + base + '.pdf';
+  await FS.moveAsync({ from: uri, to: dest });
+  return dest;
+}
+
+/** تقرير نصي من الذكاء الاصطناعي إلى PDF */
+export async function exportTextReport(d: AppData, title: string, text: string): Promise<string> {
+  const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const lines = text.split('\n').map(l => {
+    const t = l.trim();
+    if (!t) return '<br/>';
+    if (/^\|/.test(t)) return `<div class="tr">${esc(t)}</div>`;
+    const h = t.match(/^(#{1,4})\s*(.*)$/);
+    if (h) return `<h${Math.min(h[1].length + 1, 4)}>${esc(h[2])}</h${Math.min(h[1].length + 1, 4)}>`;
+    if (/^[-*•]\s+/.test(t)) return `<li>${esc(t.replace(/^[-*•]\s+/, '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</li>`;
+    return `<p>${esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`;
+  }).join('\n');
+  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"/><style>
+    body{font-family:sans-serif;font-size:13px;margin:22px;line-height:1.6} h1{color:#7a4b1f;font-size:20px;border-bottom:3px solid #7a4b1f;padding-bottom:6px}
+    h2,h3,h4{color:#7a4b1f;margin:12px 0 4px} p{margin:3px 0} li{margin:2px 0} .tr{font-family:monospace;white-space:pre;font-size:11px}
+  </style></head><body><h1>${esc(title)}</h1><div style="color:#666">${esc(d.settings.projectName)} - ${esc(d.settings.areaName)} | ${fmtDate(Date.now())}</div>${lines}</body></html>`;
+  const { uri } = await Print.printToFileAsync({ html });
+  const dest = EXPORT_DIR + `AI_Report_${fmtDate(Date.now())}_${Date.now() % 100000}.pdf`;
+  await FS.moveAsync({ from: uri, to: dest });
+  return dest;
 }

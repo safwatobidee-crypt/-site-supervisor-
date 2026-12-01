@@ -85,3 +85,6 @@ export function cleanPhone(p: string) {
   if (d.startsWith('5') && d.length === 9) d = '966' + d;
   return d;
 }
+
+export const taskStatusLabel: Record<string, string> = { pending: 'لم يبدأ', in_progress: 'جاري', done: 'تم', blocked: 'متعذر' };
+export const taskStatusColor: Record<string, string> = { pending: '#868e96', in_progress: '#f08c00', done: '#2b8a3e', blocked: '#c92a2a' };
