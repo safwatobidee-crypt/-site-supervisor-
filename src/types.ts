@@ -222,6 +222,7 @@ export interface Settings {
   tplLib?: TemplateDef[];
   tplDefault?: Partial<Record<TplKey, string>>;
   features?: Record<string, boolean>; // مفاتيح تشغيل/إطفاء المزايا
+  removeImportStamp?: boolean; // آخر اختيار: إزالة الختم الموجود من صور المعرض المستوردة
 }
 
 /** نسخة من جدول Excel (نتيجة فلترة أو أمر ذكاء اصطناعي)، كل صف يعرف صفوف الأصل حتى نجيب صوره */

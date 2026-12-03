@@ -63,7 +63,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const bi = await FS.getInfoAsync(BOOT_FILE);
         const n = bi.exists ? (JSON.parse(await FS.readAsStringAsync(BOOT_FILE)).n || 0) : 0;
         if (n >= 3) {
-          const off = Object.fromEntries(['supervisorPage', 'autoTranslate', 'templates', 'dailyReport', 'aiImport', 'multiSelect', 'lightFix', 'photoLocations'].map(k => [k, false]));
+          const off = Object.fromEntries(['supervisorPage', 'autoTranslate', 'templates', 'dailyReport', 'aiImport', 'multiSelect', 'lightFix', 'photoLocations', 'stampErase'].map(k => [k, false]));
           latest.current = { ...latest.current, settings: { ...latest.current.settings, features: off } };
           setData(latest.current);
           setSafeMode(true);

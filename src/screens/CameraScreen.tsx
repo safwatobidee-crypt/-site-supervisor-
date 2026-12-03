@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Image, useWindowDimensions, StyleSheet, Linking, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, Image, useWindowDimensions, StyleSheet, Linking, Modal, Switch } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -14,8 +14,10 @@ import { PlacePicker } from '../PlacePicker';
 import { persistPhoto } from '../photoService';
 import { uid, placePath } from '../util';
 import { Btn, C } from '../ui';
+import { feat } from '../features';
+import { StampEraseModal } from '../StampEraseModal';
 
-interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null; stamp: boolean; fromGallery?: boolean }
+interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null; stamp: boolean; fromGallery?: boolean; cleaned?: boolean }
 
 /** يقرأ قيمة GPS من EXIF سواء كانت رقم أو كسور "23/1,25/1,1234/100" */
 function exifCoord(v: any, ref: any): number | undefined {
@@ -59,6 +61,10 @@ export default function CameraScreen({ navigation, route }: any) {
   const [count, setCount] = useState(0);
   const [busyShot, setBusyShot] = useState(false);
   const stampRef = useRef<any>(null);
+  const [askImport, setAskImport] = useState(false);
+  const [eraseJob, setEraseJob] = useState<Pending[] | null>(null);
+  const canErase = feat(st, 'stampErase');
+  const removeOld = canErase && !!st.removeImportStamp;
   const imgLoaded = useRef<() => void>(() => {});
 
   // الصلاحيات تُطلب مرة واحدة فقط عند أول فتح
@@ -107,15 +113,11 @@ export default function CameraScreen({ navigation, route }: any) {
     finally { setBusyShot(false); }
   }, [busyShot, st, placeText]);
 
-  // استيراد صور من معرض الجوال (مع الختم أو بدونه)
-  const importGallery = useCallback(async (withStamp?: boolean) => {
+  // استيراد صور من معرض الجوال (مع الختم أو بدونه، ومع إزالة الختم القديم اللي عليها أو بدون)
+  const importGallery = useCallback(async (withStamp?: boolean, removeStamp?: boolean) => {
     if (withStamp === undefined) {
-      if (!st.stamp.enabled) return importGallery(false);
-      Alert.alert('استيراد من المعرض', 'تبغى تضيف الختم على الصور المستوردة؟', [
-        { text: 'إلغاء', style: 'cancel' },
-        { text: 'بدون ختم', onPress: () => importGallery(false) },
-        { text: 'بالختم', onPress: () => importGallery(true) },
-      ]);
+      if (!st.stamp.enabled && !canErase) return importGallery(false, false);
+      setAskImport(true);
       return;
     }
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 0, exif: true, quality: 1 });
@@ -135,8 +137,26 @@ export default function CameraScreen({ navigation, route }: any) {
         },
       });
     }
+    if (removeStamp) setEraseJob(items);
+    else setQueue(q => [...q, ...items]);
+  }, [st, placeText, canErase]);
+
+  // بعد شاشة إزالة الختم: الصور اللي انمسح ختمها تاخذ النسخة النظيفة
+  const eraseDone = (out: (string | null)[]) => {
+    const items = (eraseJob || []).map((p, i) => {
+      const u = out[i];
+      if (!u) return p;
+      FS.deleteAsync(p.rawUri, { idempotent: true }).catch(() => {});
+      return { ...p, rawUri: u, cleaned: true };
+    });
+    setEraseJob(null);
     setQueue(q => [...q, ...items]);
-  }, [st, placeText]);
+  };
+  const eraseCancel = () => {
+    (eraseJob || []).forEach(p => FS.deleteAsync(p.rawUri, { idempotent: true }).catch(() => {}));
+    setEraseJob(null);
+  };
+  const pickImport = (withStamp: boolean) => { setAskImport(false); importGallery(withStamp, removeOld); };
 
   // طلب استيراد قادم من شاشة الصور
   useEffect(() => {
@@ -171,8 +191,8 @@ export default function CameraScreen({ navigation, route }: any) {
         }
       } catch (e) { console.warn('stamp failed, saving raw', e); }
       try {
-        // صورة من المعرض بدون ختم موجودة أصلاً بالمعرض، فلا نكررها
-        const uri = await persistPhoto(finalTmp, current.id, st.saveToGallery && !(current.fromGallery && !current.stamp));
+        // صورة من المعرض بدون ختم ولا تعديل موجودة أصلاً بالمعرض، فلا نكررها
+        const uri = await persistPhoto(finalTmp, current.id, st.saveToGallery && !(current.fromGallery && !current.stamp && !current.cleaned));
         update(d => ({
           ...d,
           photos: [{ id: current.id, uri, takenAt: current.info.takenAt, lat: current.info.lat, lng: current.info.lng, accuracy: current.info.accuracy, placeId: current.placeId, width: current.w, height: current.h, lightFixed: true }, ...d.photos],
@@ -252,6 +272,37 @@ export default function CameraScreen({ navigation, route }: any) {
       </View>
       {queue.length > 0 && <Text style={styles.saving}>جاري الحفظ… ({queue.length})</Text>}
 
+      {/* سؤال الاستيراد من المعرض */}
+      <Modal visible={askImport} transparent animationType="fade" onRequestClose={() => setAskImport(false)}>
+        <View style={styles.dim}>
+          <View style={styles.sheet}>
+            <Text style={{ fontSize: 17, fontWeight: '700', marginBottom: 4 }}>استيراد من المعرض</Text>
+            {canErase && (
+              <TouchableOpacity activeOpacity={0.7} onPress={() => update(d => ({ ...d, settings: { ...d.settings, removeImportStamp: !d.settings.removeImportStamp } }))}
+                style={[styles.opt, removeOld && { borderColor: C.primary, backgroundColor: C.primaryLight }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600' }}>🧽 إزالة أي ختم موجود بالصورة</Text>
+                  <Text style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>يمسح التاريخ والموقع والشعارات اللي على الصورة من قبل، وتقدر تعدّل مكان المسح قبل الحفظ</Text>
+                </View>
+                <Switch value={removeOld} onValueChange={v => update(d => ({ ...d, settings: { ...d.settings, removeImportStamp: v } }))} />
+              </TouchableOpacity>
+            )}
+            {st.stamp.enabled ? (
+              <>
+                <Text style={{ color: C.muted, marginTop: 6 }}>تبغى تضيف ختمك على الصور المستوردة؟</Text>
+                <Btn title="بالختم" onPress={() => pickImport(true)} />
+                <Btn kind="light" title="بدون ختم" onPress={() => pickImport(false)} />
+              </>
+            ) : (
+              <Btn title="اختيار الصور" onPress={() => pickImport(false)} />
+            )}
+            <Btn kind="ghost" title="إلغاء" onPress={() => setAskImport(false)} />
+          </View>
+        </View>
+      </Modal>
+
+      {eraseJob && <StampEraseModal items={eraseJob.map(p => ({ uri: p.rawUri, w: p.w, h: p.h }))} onDone={eraseDone} onCancel={eraseCancel} />}
+
       <PlacePicker visible={pickPlace} onClose={() => setPickPlace(false)} allowNone
         onPick={id => update(d => ({ ...d, settings: { ...d.settings, currentPlaceId: id } }))} />
     </View>
@@ -268,5 +319,8 @@ const styles = StyleSheet.create({
   shutterInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#fff' },
   thumb: { width: 58, height: 58, borderRadius: 10, borderWidth: 2, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   counter: { position: 'absolute', top: -6, right: -6, backgroundColor: C.primary, borderRadius: 10, minWidth: 20, alignItems: 'center', paddingHorizontal: 4 },
+  dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
+  sheet: { backgroundColor: '#fff', borderRadius: 14, padding: 16, gap: 10 },
+  opt: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10 },
   saving: { position: 'absolute', bottom: 118, alignSelf: 'center', color: '#fff', backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 10, borderRadius: 8 },
 });

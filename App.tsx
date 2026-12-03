@@ -10,6 +10,7 @@ import { StoreProvider, useStore } from './src/store';
 import { C } from './src/ui';
 import { UpdateBanner } from './src/UpdateBanner';
 import { LightFixHost } from './src/lightFix';
+import { StampEraserHost } from './src/stampEraser';
 import FeaturesScreen from './src/screens/FeaturesScreen';
 import ShareScreen from './src/screens/ShareScreen';
 import ExcelWorkScreen from './src/screens/ExcelWorkScreen';
@@ -51,6 +52,11 @@ function Tabs() {
 function LightFixGate() {
   const { data, ready } = useStore();
   return ready && feat(data.settings, 'lightFix') ? <LightFixHost /> : null;
+}
+
+function StampEraserGate() {
+  const { data, ready } = useStore();
+  return ready && feat(data.settings, 'stampErase') ? <StampEraserHost /> : null;
 }
 
 /** لو صار خطأ يطيّح الشاشة: نعرض زر يطفي المزايا الجديدة بدل ما يقفل التطبيق */
@@ -109,6 +115,7 @@ export default function App() {
         <Root />
         <UpdateBanner />
         <LightFixGate />
+        <StampEraserGate />
       </StoreProvider>
     </SafeAreaProvider>
   );
