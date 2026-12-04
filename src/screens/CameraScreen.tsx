@@ -306,7 +306,7 @@ export default function CameraScreen({ navigation, route }: any) {
     let stamped = false;
     if (cur.stamp) {
       if (!VideoStamp) {
-        setVideoNote('⚠️ ختم الفيديو يحتاج تحديث التطبيق — انحفظ بدون ختم');
+        Alert.alert('ختم الفيديو', 'أداة ختم الفيديو مو موجودة في هذي النسخة. حدّث التطبيق. الفيديو بينحفظ بدون ختم.');
       } else {
         try {
           setVideoNote('جاري ختم الفيديو… (يأخذ وقت حسب طوله)');

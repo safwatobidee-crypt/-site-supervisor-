@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.videostamp'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.videostamp"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // نفس نسخة media3 اللي يستخدمها expo-video حتى ما يصير تعارض
+  def media3 = "1.9.1"
+  implementation "androidx.media3:media3-transformer:${media3}"
+  implementation "androidx.media3:media3-effect:${media3}"
+  implementation "androidx.media3:media3-common:${media3}"
+}
