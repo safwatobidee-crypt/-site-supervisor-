@@ -374,11 +374,10 @@ export default function CameraScreen({ navigation, route }: any) {
       </View>
 
       {/* معاينة الختم على الشاشة */}
-      {mode === 'picture' && (
-        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 200, height: 160 }}>
-          <StampOverlay st={{ ...st.stamp, position: 'bottom' }} info={previewInfo} width={SW} />
-        </View>
-      )}
+      {/* الختم يبان دائماً: صورة أو فيديو (وفي الفيديو ينطبع على كل الإطارات بعد التسجيل) */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 200, height: 160 }}>
+        <StampOverlay st={{ ...st.stamp, position: 'bottom' }} info={previewInfo} width={SW} />
+      </View>
 
       {/* التكبير + صورة/فيديو */}
       <View style={styles.controls}>

@@ -13,6 +13,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -66,7 +67,9 @@ class VideoStampModule : Module() {
         return@AsyncFunction
       }
       // صورة الختم بنفس مقاس إطار الفيديو بالضبط، فتغطيه كامل من غير إزاحة
-      val overlay = if (raw.width == size[0] && raw.height == size[1]) raw else Bitmap.createScaledBitmap(raw, size[0], size[1], true)
+      val scaled = if (raw.width == size[0] && raw.height == size[1]) raw else Bitmap.createScaledBitmap(raw, size[0], size[1], true)
+      // الشيدر يضرب اللون في الشفافية بنفسه، فنرفع البكسلات بدون ضرب مسبق (وإلا يطلع الختم باهت)
+      val overlay = scaled.copy(Bitmap.Config.ARGB_8888, true).apply { setPremultiplied(false) }
       val outPath = path(output)
       File(outPath).delete()
       Handler(Looper.getMainLooper()).post {
@@ -87,7 +90,11 @@ class VideoStampModule : Module() {
               }
             })
             .build()
-          transformer.start(item, outPath)
+          // فيديو الجوال غالباً HDR: نحوله لـ SDR عشان ألوان الختم تطلع زي ما هي (مو باهتة)
+          val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build())
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+          transformer.start(composition, outPath)
         } catch (e: Throwable) {
           promise.reject("ERR_VIDEO_STAMP", e.message ?: "فشل ختم الفيديو", e)
         }
