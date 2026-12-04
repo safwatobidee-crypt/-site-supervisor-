@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { View, Text, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useStore } from '../store';
-import { Btn, Row, Chip, H, s, Muted, Card, Field, C } from '../ui';
+import { Btn, Row, Chip, H, s, Muted, Card, Field, C, KScroll } from '../ui';
 import { PlacePicker } from '../PlacePicker';
 import { openBook, readSheet, guessMapping, MAP_LABELS, MapKey, ParsedSheet, parseStatus, OpenBook, saveZipImage, sheetToCsv } from '../importer';
 import { importWithCommand, sheetReport, CommandNote } from '../ai';
@@ -175,7 +175,7 @@ export default function ImportScreen({ navigation }: any) {
 
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+      <KScroll contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
         <Muted>استورد ملف سناق لست (Excel أو CSV) مع صوره، أو أعطِ الذكاء الاصطناعي أمر ينفذه على الملف قبل الاستيراد أو يسوي منه تقرير.</Muted>
         <Btn title={file ? `تغيير الملف (${file.name})` : 'اختيار ملف Excel'} icon="📂" onPress={choose} disabled={busy} style={{ marginVertical: 10 }} />
         {sheet && (
@@ -261,7 +261,7 @@ export default function ImportScreen({ navigation }: any) {
           </>
         )}
         <PlacePicker visible={pick} onClose={() => setPick(false)} allowNone onPick={setPlaceId} />
-      </ScrollView>
+      </KScroll>
       {busy && (
         <View style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center' } as any}>
           <View style={{ backgroundColor: '#fff', padding: 22, borderRadius: 14, alignItems: 'center', minWidth: 220 }}>

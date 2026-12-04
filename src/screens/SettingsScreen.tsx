@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FS from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import { useStore, EXPORT_DIR } from '../store';
-import { Btn, Row, Chip, Field, H, s, Muted, Card, C } from '../ui';
+import { Btn, Row, Chip, Field, H, s, Muted, Card, C, KScroll } from '../ui';
 import { StampOverlay, stampLogos } from '../stamp';
 import { StampSettings, Settings, StampLogo } from '../types';
 import { placePath, fmtDate, uid } from '../util';
@@ -77,7 +77,7 @@ export default function SettingsScreen() {
 
   const pw = width - 24;
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+    <KScroll style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <H>البيانات الأساسية</H>
       <Field label="اسم المشرف" value={S.supervisorName} onChangeText={t => setS({ supervisorName: t })} />
       <Field label="اسم المشروع" value={S.projectName} onChangeText={t => setS({ projectName: t })} />
@@ -200,6 +200,6 @@ export default function SettingsScreen() {
         } catch (e: any) { Alert.alert('خطأ', e.message); }
       }} />
       <Muted style={{ marginTop: 20, textAlign: 'center' }}>{`${data.photos.length} صورة • ${data.notes.length} ملاحظة • ${data.workOrders.length} أمر عمل`}</Muted>
-    </ScrollView>
+    </KScroll>
   );
 }

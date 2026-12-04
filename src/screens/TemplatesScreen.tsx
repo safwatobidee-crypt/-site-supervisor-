@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Image, Switch, Alert, TextInput, TouchableOpacity } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Field, s, Muted, Card, C, Badge } from '../ui';
+import { Btn, Row, Chip, Field, s, Muted, Card, C, Badge, KScroll, useKeyboardOpen } from '../ui';
 import { ReportTemplate, TplKey, TeamMember, TemplateDef } from '../types';
 import { TPL_LABEL, TPL_KEYS, templates, newTemplate, shellHtml, sampleBody, printPdf, BASE_TPL } from '../reportTemplate';
 import { stampLogos } from '../stamp';
@@ -51,6 +51,7 @@ export default function TemplatesScreen({ route, navigation }: any) {
   const [pk, setPk] = useState<TplKey>(route?.params?.kind || 'notes');
   const [open, setOpen] = useState<string>('header');
   const [html, setHtml] = useState('');
+  const kbOpen = useKeyboardOpen();
   const [busy, setBusy] = useState(false);
   const team = S.team || [];
   const logos = stampLogos(S.stamp);
@@ -86,7 +87,7 @@ export default function TemplatesScreen({ route, navigation }: any) {
 
   // ———— قائمة القوالب ————
   if (!t) return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad}>
+    <KScroll style={s.screen} contentContainerStyle={s.pad}>
       <Row style={{ marginBottom: 10 }}>
         <Chip label="🎨 القوالب" active={tab === 'lib'} onPress={() => setTab('lib')} />
         <Chip label="👥 فريق العمل (جدول الأسماء)" active={tab === 'team'} onPress={() => setTab('team')} />
@@ -133,7 +134,7 @@ export default function TemplatesScreen({ route, navigation }: any) {
           <Btn title="إضافة شخص" icon="＋" onPress={() => setTeam([...team, { id: uid(), name: '', title: team.length ? 'مشرف' : 'مدير الموقع' }])} />
         </>
       )}
-    </ScrollView>
+    </KScroll>
   );
 
   // ———— محرر القالب ————
@@ -154,14 +155,14 @@ export default function TemplatesScreen({ route, navigation }: any) {
 
   return (
     <View style={s.screen}>
-      <View style={{ height: 330, backgroundColor: '#fff', borderBottomWidth: 1, borderColor: C.border }}>
+      <View style={{ height: kbOpen ? 0 : 330, backgroundColor: '#fff', borderBottomWidth: 1, borderColor: C.border, overflow: 'hidden' }}>
         {html ? <WebView originWhitelist={['*']} source={{ html }} style={{ flex: 1 }} /> : null}
       </View>
       <Row style={{ padding: 6, backgroundColor: C.primaryLight }}>
         <Text style={{ fontSize: 12 }}>معاينة:</Text>
         {TPL_KEYS.map(k => <Chip key={k} label={TPL_LABEL[k]} active={pk === k} onPress={() => setPk(k)} />)}
       </Row>
-      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+      <KScroll contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
         <Field label="اسم القالب" value={t.name} onChangeText={v => setT({ name: v })} />
         <Text style={{ marginBottom: 4 }}>يطلع في تقارير:</Text>
         <Row style={{ marginBottom: 6 }}>{TPL_KEYS.map(k => <Chip key={k} label={TPL_LABEL[k]} active={t.kinds.includes(k)} onPress={() => setT({ kinds: t.kinds.includes(k) ? (t.kinds.length > 1 ? t.kinds.filter(x => x !== k) : t.kinds) : [...t.kinds, k] })} />)}</Row>
@@ -236,7 +237,7 @@ export default function TemplatesScreen({ route, navigation }: any) {
           <Btn small kind="light" title="نسخ القالب" onPress={() => add(t)} />
           <Btn small kind="ghost" title="حذف القالب" textColor={C.danger} onPress={() => del(t.id)} />
         </Row>
-      </ScrollView>
+      </KScroll>
     </View>
   );
 }

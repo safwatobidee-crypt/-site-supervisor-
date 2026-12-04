@@ -65,3 +65,16 @@ export async function saveToGallery(uris: string[]): Promise<number> {
   }
   return n;
 }
+
+/** حفظ فيديو الكاميرا في معرض الجوال (ألبوم على خطاه) */
+export async function saveVideoToGallery(uri: string): Promise<void> {
+  const perm = await MediaLibrary.requestPermissionsAsync();
+  if (!perm.granted) throw new Error('اسمح للتطبيق بالوصول للصور والفيديو عشان ينحفظ الفيديو');
+  const asset = await MediaLibrary.createAssetAsync(uri);
+  try {
+    if (!albumCache) albumCache = await MediaLibrary.getAlbumAsync(ALBUM);
+    if (!albumCache) albumCache = await MediaLibrary.createAlbumAsync(ALBUM, asset, false);
+    else await MediaLibrary.addAssetsToAlbumAsync([asset], albumCache, false);
+  } catch {}
+  FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
+}

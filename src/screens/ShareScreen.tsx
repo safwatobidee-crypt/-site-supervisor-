@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Alert, Switch, ActivityIndicator } from 'react-
 import * as DocumentPicker from 'expo-document-picker';
 import * as FS from 'expo-file-system/legacy';
 import { useStore } from '../store';
-import { Btn, Row, s, Muted, Card, C, H, Sheet } from '../ui';
+import { Btn, Row, s, Muted, Card, C, H, Sheet, KScroll } from '../ui';
 import { exportSettings, readSettingsPack, applySettings, SettingsPack, SharePart, SHARE_PARTS, backupFull, readBackup, restoreFull } from '../sharing';
 import { shareFile } from '../exporter';
 import { fmtDateTime } from '../util';
@@ -68,7 +68,7 @@ export default function ShareScreen() {
 
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={s.pad}>
+      <KScroll contentContainerStyle={s.pad}>
         <Card>
           <H>📦 مشاركة الإعدادات مع زميل</H>
           <Muted>ملف واحد فيه الشعارات والختم، والقوالب وفريق العمل، والمواقع، والشركات. زميلك يستورده وتصير تقاريره بنفس شكل تقاريرك.</Muted>
@@ -86,7 +86,7 @@ export default function ShareScreen() {
           <Muted style={{ marginTop: 6 }}>للاسترجاع: اختر مجلد النسخة (SiteSupervisor_Backup_…)، أو مجلد التنزيلات وياخذ آخر نسخة فيه.</Muted>
         </Card>
         <Muted>نصيحة: احفظ نسخة كاملة قبل أي تحديث كبير.</Muted>
-      </ScrollView>
+      </KScroll>
 
       <Sheet visible={!!pack} onClose={() => setPack(null)} title="استيراد إعدادات">
         {pack && (

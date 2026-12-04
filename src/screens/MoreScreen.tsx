@@ -9,6 +9,7 @@ export default function MoreScreen({ navigation }: any) {
   const items = [
     ['Places', '🗺', 'المواقع والزونات والمرافق', `${data.places.length} عنصر`],
     ['Companies', '🏢', 'الشركات المشغلة والمسؤولة', `${data.companies.length} شركة`],
+    ['Translate', '🌐', 'ترجمة سريعة', 'الصق أي نص إنجليزي أو أردو وترجمه للعربي (أو العكس)'],
     ['Docs', '🤖', 'الملفات والتحليل بالذكاء الاصطناعي', `${data.docs.length} ملف`],
     ...(feat(data.settings, 'dailyReport') ? [['Daily', '📅', 'التقرير اليومي', 'صور وملاحظات وأعمال اليوم في تقرير PDF']] : []),
     ...(feat(data.settings, 'templates') ? [['Templates', '🎨', 'تنسيق التقارير وفريق العمل', 'الشعارات، جدول الأسماء، الألوان، مع معاينة']] : []),

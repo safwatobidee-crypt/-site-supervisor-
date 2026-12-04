@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, Image, TouchableOpacity, Alert, Switch } from 'react-native';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Field, H, s, Muted, Card, C } from '../ui';
+import { Btn, Row, Chip, Field, H, s, Muted, Card, C, KScroll } from '../ui';
 import { fmtDate, fmtTime, fmtDateTime, placePath, placePathEn, statusLabel, statusLabelEn, statusColor, taskStatusColor } from '../util';
 import { shellHtml, printPdf, resolveTpl, photoGrid, esc, ltr } from '../reportTemplate';
 import { shareFile } from '../exporter';
@@ -118,7 +118,7 @@ export default function DailyReportScreen() {
   };
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+    <KScroll style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Row style={{ justifyContent: 'space-between', marginBottom: 8, flexWrap: 'nowrap' }}>
         <Btn small kind="light" title="◀ قبل" onPress={() => { setOffset(o => o + 1); setExcluded(new Set()); }} />
         <Text style={{ fontSize: 17, fontWeight: '700', color: C.primary }}>{day}</Text>
@@ -158,6 +158,6 @@ export default function DailyReportScreen() {
       <Field label="اسم الملف" value={name} onChangeText={setName} placeholder={defName} />
       <Btn kind="ok" title="إنشاء التقرير اليومي PDF" icon="📑" loading={!!busy} onPress={build} />
       {busy ? <Muted style={{ textAlign: 'center', marginTop: 4 }}>{busy}</Muted> : null}
-    </ScrollView>
+    </KScroll>
   );
 }

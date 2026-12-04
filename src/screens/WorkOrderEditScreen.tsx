@@ -3,11 +3,12 @@ import { View, Text, ScrollView, Image, Alert, TouchableOpacity, TextInput } fro
 import * as DocumentPicker from 'expo-document-picker';
 import * as FS from 'expo-file-system/legacy';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Field, H, s, Muted, Card, Badge, C, Sheet } from '../ui';
+import { Btn, Row, Chip, Field, H, s, Muted, Card, Badge, C, Sheet, KScroll } from '../ui';
 import { PlacePicker } from '../PlacePicker';
 import { WorkOrder, WorkOrderStatus, WOTask, Photo } from '../types';
 import { uid, placePath, companyForPlace, statusLabel, statusColor, woTypeLabel, taskStatusLabel, taskStatusColor, fmtDateTime } from '../util';
-import { exportWorkOrder, shareFile, whatsappText, workOrderText, exportWOReport } from '../exporter';
+import { exportWorkOrder, shareFile, whatsappText, workOrderText, exportWOReport, MIME } from '../exporter';
+import { exportWOOffice } from '../officeExport';
 import { buildTaskPage, newTask, parseTaskPage, mergeReply } from '../taskPage';
 import { pickPhotos, saveToGallery } from '../photoService';
 import { translateBatch } from '../ai';
@@ -74,7 +75,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
   const [locSel, setLocSel] = useState<Set<string> | null>(null); // وضع تحديد مواقع الصور
   const [repSheet, setRepSheet] = useState(false);
   const [repLang, setRepLang] = useState<L3>(existing?.reportLang || 'ar');
-  const [repFmt, setRepFmt] = useState<'pdf' | 'xlsx'>('pdf');
+  const [repFmt, setRepFmt] = useState<'pdf' | 'xlsx' | 'docx'>('pdf');
   const [repName, setRepName] = useState('');
   const [tplId, setTplId] = useState<string | null>(null);
   const set = (p: Partial<WorkOrder>) => setW(x => ({ ...x, ...p }));
@@ -199,13 +200,15 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
   };
 
   const defaultRepName = (l: L3) => `${T[l].report} ${T[l].wo} ${T[l][w.type]} ${w.number || ''} ${fmtDate(Date.now())}`;
-  const report = async (fmt: 'pdf' | 'xlsx') => {
+  const report = async (fmt: 'pdf' | 'xlsx' | 'docx') => {
     let saved = save({ reportLang: repLang });
     setBusy(fmt); setRepSheet(false);
     try {
       saved = await translateTo(saved, repLang, ['text', 'sup', 'my']);
-      const uri = await exportWOReport(data, saved, fmt, feat(data.settings, 'autoTranslate') ? repLang : 'ar', repName.trim() || defaultRepName(repLang), tplId);
-      await shareFile(uri, fmt === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'تقرير الإنجاز');
+      const lg = feat(data.settings, 'autoTranslate') ? repLang : 'ar';
+      const nm = repName.trim() || defaultRepName(repLang);
+      const uri = fmt === 'pdf' ? await exportWOReport(data, saved, 'pdf', lg, nm, tplId) : await exportWOOffice(data, saved, fmt, lg, nm, tplId);
+      await shareFile(uri, MIME[fmt], 'تقرير الإنجاز');
     } catch (e: any) { Alert.alert('خطأ', e.message || String(e)); }
     setBusy(null);
   };
@@ -239,7 +242,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
 
   return (
     <View style={s.screen}>
-    <ScrollView style={s.screen} contentContainerStyle={[s.pad, locSel ? { paddingBottom: 110 } : null]} keyboardShouldPersistTaps="handled">
+    <KScroll style={s.screen} contentContainerStyle={[s.pad, locSel ? { paddingBottom: 110 } : null]} keyboardShouldPersistTaps="handled">
       <H>النوع</H>
       <Row style={{ marginBottom: 10 }}>{(['cleaning', 'maintenance', 'other'] as const).map(t => <Chip key={t} label={woTypeLabel[t]} active={w.type === t} onPress={() => set({ type: t })} />)}</Row>
       <Card onPress={() => setPick('wo')}><Muted>الموقع العام</Muted><Text>📍 {placePath(data.places, w.placeId) || 'اختر الموقع'}</Text></Card>
@@ -269,7 +272,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         <Card key={t.id} style={{ borderRightWidth: 4, borderRightColor: taskStatusColor[t.status] }}>
           <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
             <Text style={{ fontWeight: '700', color: C.primary }}>{i + 1}.</Text>
-            <TextInput value={t.text} onChangeText={v => setTask(t.id, { text: v })} multiline style={{ flex: 1, fontSize: 15, color: C.text, textAlign: 'right', padding: 0 }} />
+            <TextInput value={t.text} onChangeText={v => setTask(t.id, { text: v })} multiline style={{ flex: 1, fontSize: 15, color: C.text, textAlign: 'right', padding: 0, maxHeight: 220 }} />
             <Badge label={taskStatusLabel[t.status]} color={taskStatusColor[t.status]} />
           </Row>
           {(t.placeId && t.placeId !== w.placeId) ? <Muted>📍 {placePath(data.places, t.placeId)}</Muted> : null}
@@ -304,7 +307,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
               {reportMode && t.myComment ? <Chip label={t.hideMyComment ? 'التعليق مخفي' : 'التعليق ظاهر'} active={!t.hideMyComment} onPress={() => setTask(t.id, { hideMyComment: !t.hideMyComment })} /> : null}
             </Row>
             <TextInput value={t.myComment} onChangeText={v => setTask(t.id, { myComment: v })} placeholder="تعليقي بعد المعاينة…" placeholderTextColor="#999" multiline
-              style={[s.input, { marginTop: 4, minHeight: 44, opacity: reportMode && t.hideMyComment ? 0.35 : 1 }]} />
+              style={[s.input, { marginTop: 4, minHeight: 44, maxHeight: 220, opacity: reportMode && t.hideMyComment ? 0.35 : 1 }]} />
             <Photos ids={t.myPhotoIds} photos={data.photos} {...photoMode(t)} onRemove={reportMode || locSel ? undefined : id => setTask(t.id, { myPhotoIds: t.myPhotoIds.filter(x => x !== id) })} size={96} />
             {!reportMode && !locSel && <Row><Btn small kind="light" title="📷 صوّر" onPress={() => addPhotos(true, t.id, 'myPhotoIds')} /><Btn small kind="light" title="🖼 من المعرض" onPress={() => addPhotos(false, t.id, 'myPhotoIds')} /></Row>}
           </View>
@@ -329,7 +332,7 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         <Card style={{ marginTop: 12 }}>
           <H>تقرير الإنجاز</H>
           <Muted>{hasReply ? 'يشمل تعليقات وصور المشرف وتعليقاتك وصورك. حدد المحتوى من "اختيار محتوى التقرير".' : 'لسا ما وصل رد من المشرف، التقرير بيكون فيه بياناتك فقط.'}</Muted>
-          <Btn style={{ marginTop: 8 }} title="إنشاء التقرير (اللغة والاسم)…" icon="📑" loading={busy === 'pdf' || busy === 'xlsx'} onPress={() => { setRepName(defaultRepName(repLang)); setRepSheet(true); }} />
+          <Btn style={{ marginTop: 8 }} title="إنشاء التقرير (اللغة والاسم)…" icon="📑" loading={busy === 'pdf' || busy === 'xlsx' || busy === 'docx'} onPress={() => { setRepName(defaultRepName(repLang)); setRepSheet(true); }} />
           {tasks.some(t => t.supPhotoIds.length) && <Btn small kind="ghost" style={{ marginTop: 8 }} title="حفظ صور المشرف في معرض الجوال" onPress={saveSupPhotos} />}
         </Card>
       )}
@@ -357,15 +360,15 @@ export default function WorkOrderEditScreen({ route, navigation }: any) {
         {feat(data.settings, 'autoTranslate') && <H>لغة التقرير</H>}
         {feat(data.settings, 'autoTranslate') && <Row style={{ marginBottom: 10 }}>{(['ar', 'en', 'ur'] as L3[]).map(l => <Chip key={l} label={LANG_NAME[l]} active={repLang === l} onPress={() => { if (repName === defaultRepName(repLang)) setRepName(defaultRepName(l)); setRepLang(l); }} />)}</Row>}
         <H>الصيغة</H>
-        <Row style={{ marginBottom: 10 }}><Chip label="PDF مع الصور" active={repFmt === 'pdf'} onPress={() => setRepFmt('pdf')} /><Chip label="Excel" active={repFmt === 'xlsx'} onPress={() => setRepFmt('xlsx')} /></Row>
-        {repFmt === 'pdf' && <TemplatePicker kind="workorder" value={tplId} onChange={setTplId} onNavigate={() => setRepSheet(false)} />}
+        <Row style={{ marginBottom: 10 }}><Chip label="PDF مع الصور" active={repFmt === 'pdf'} onPress={() => setRepFmt('pdf')} /><Chip label="Word مع الصور" active={repFmt === 'docx'} onPress={() => setRepFmt('docx')} /><Chip label="Excel مع الصور" active={repFmt === 'xlsx'} onPress={() => setRepFmt('xlsx')} /></Row>
+        {<TemplatePicker kind="workorder" value={tplId} onChange={setTplId} onNavigate={() => setRepSheet(false)} />}
         <Field label="اسم الملف" value={repName} onChangeText={setRepName} />
         <Muted style={{ marginBottom: 10 }}>المهام والتعليقات تتترجم تلقائياً للغة المختارة، والصور تتجمع حسب موقعها.</Muted>
         <Btn kind="ok" title="إنشاء ومشاركة" icon="📤" onPress={() => report(repFmt)} />
       </Sheet>
       <PlacePicker visible={!!pick} onClose={() => setPick(null)} allowNone title={pick === 'photos' ? `موقع ${locSel?.size || 0} صورة` : undefined}
         onPick={id => (pick === 'photos' ? assignPlace(id) : pick === 'wo' ? set({ placeId: id }) : pick && setTask(pick, { placeId: id }))} />
-    </ScrollView>
+    </KScroll>
     {locSel && (
       <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopWidth: 1, borderColor: C.border, padding: 10, paddingBottom: 18 }}>
         <Row style={{ flexWrap: 'nowrap' }}>

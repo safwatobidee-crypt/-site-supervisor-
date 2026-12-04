@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FS from 'expo-file-system/legacy';
 import { useStore, DOC_DIR } from '../store';
-import { Btn, Row, Field, H, s, Muted, Card, C } from '../ui';
+import { Btn, Row, Field, H, s, Muted, Card, C, KScroll } from '../ui';
 import { uid, fmtDateTime } from '../util';
 import { analyzeDocs, extractNotes } from '../ai';
 import { shareFile } from '../exporter';
@@ -65,7 +65,7 @@ export default function DocsScreen({ navigation }: any) {
   };
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+    <KScroll style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Muted>ارفع ملفات PDF أو Excel أو Word أو صور (مخططات، تقارير، سناق لست…)، والذكاء الاصطناعي يقرأها ويحللها ويجاوب على أسئلتك أو يحولها لملاحظات.</Muted>
       <Muted style={{ marginTop: 4, color: C.primary }}>ملفات Excel تنفتح في "مساحة Excel": مع صورها، وتطلع منها نسخ، وتقارن، وتصدّر، وتحولها لملاحظات وأوامر عمل.</Muted>
       <Btn title="رفع ملفات" icon="📎" onPress={add} style={{ marginVertical: 10 }} />
@@ -98,6 +98,6 @@ export default function DocsScreen({ navigation }: any) {
         </>
       )}
       {answer ? <Card style={{ marginTop: 12 }}><Text selectable style={{ fontSize: 15, lineHeight: 24 }}>{answer}</Text></Card> : null}
-    </ScrollView>
+    </KScroll>
   );
 }

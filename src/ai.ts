@@ -55,12 +55,12 @@ async function ask(apiKey: string, system: string, content: any[], effort: 'low'
   return (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n').trim();
 }
 
-/** ترجمة نص ملاحظة موقع إنشائي */
-export async function translate(apiKey: string, text: string, target: 'en' | 'ur'): Promise<string> {
-  const lang = target === 'en' ? 'English' : 'Urdu (اردو script)';
+/** ترجمة نص (ملاحظة، رد شركة، رسالة) لأي لغة من الثلاث — يكتشف لغة الأصل لحاله */
+export async function translate(apiKey: string, text: string, target: 'ar' | 'en' | 'ur'): Promise<string> {
+  const lang = target === 'ar' ? 'Arabic (clear professional Saudi Arabic, as a site supervisor would write it)' : target === 'en' ? 'English' : 'Urdu (اردو script)';
   return ask(apiKey,
-    `You translate construction site inspection notes (snag list items) written by a site supervisor in Saudi Arabia. Translate into clear, professional ${lang} suitable for contractors and workers. Keep unit codes (like Q-C05-03, Zone 3) unchanged. Reply with the translation only.`,
-    [{ type: 'text', text }], 'low', 4000);
+    `You translate construction site supervision texts (snag list items, contractor replies, work orders, messages) for a project in Saudi Arabia. Detect the source language automatically and translate into clear, professional ${lang}. Keep unit codes (like Q-C05-03, Zone 3), numbers, dates and names unchanged. Keep line breaks and list numbering. Reply with the translation only.`,
+    [{ type: 'text', text }], 'low', 8000);
 }
 
 /** تحسين صياغة الملاحظة بالعربي */
@@ -285,4 +285,29 @@ export async function versionCommand(apiKey: string, table: string, columns: str
 export async function compareTables(apiKey: string, aName: string, a: string, bName: string, b: string, command: string): Promise<string> {
   return ask(apiKey, SYS + '\nاكتب بتنسيق Markdown بسيط (عناوين #، نقاط -، **عريض**).', [{ type: 'text', text:
 `الجدول الأول "${aName}":\n${a}\n\nالجدول الثاني "${bName}":\n${b}\n\nالمطلوب: ${command || 'قارن بين الجدولين: وش اللي انضاف، وش اللي انحذف، وش اللي تغيّر (الحالة، الموقع، الوصف)، مع أرقام، ثم الخلاصة.'}` }], 'low', 16000);
+}
+
+/** خطة ترتيب تقرير Word / Excel يقترحها الذكاء الاصطناعي */
+export interface OfficePlan { title: string; columns: { key: string; title: string }[]; groupBy: string; sortBy: string; sortDesc: boolean; photoCols: number; layout: 'table' | 'cards' }
+
+export async function officePlan(apiKey: string, fields: { key: string; title: string; samples: string[] }[], rowCount: number, photoCount: number, command: string, groups: string[], sorts: string[]): Promise<OfficePlan> {
+  const res: any = await client(apiKey).beta.messages.create({
+    model: MODEL, max_tokens: 4000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: {
+      type: 'object', additionalProperties: false, required: ['title', 'columns', 'groupBy', 'sortBy', 'sortDesc', 'photoCols', 'layout'],
+      properties: {
+        title: { type: 'string' },
+        columns: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'title'], properties: { key: { type: 'string', enum: fields.map(f => f.key) }, title: { type: 'string' } } } },
+        groupBy: { type: 'string', enum: ['', ...groups] },
+        sortBy: { type: 'string', enum: sorts },
+        sortDesc: { type: 'boolean' },
+        photoCols: { type: 'integer', enum: [1, 2, 3, 4] },
+        layout: { type: 'string', enum: ['table', 'cards'] },
+      },
+    } } },
+    system: `You arrange a site-supervision report (snag list / work report) that will be exported to Excel and Word with photos, for a project in Saudi Arabia. Choose which columns to show, their order (most important first: number, location, the observation text, status…), short clear column titles in the report language, optional grouping and sorting, how many photos per line (1-4), and Word layout (table = compact grid, cards = one block per item with bigger photos). Skip columns that are empty or useless. Follow the user's instruction exactly when given. Title: short report title, or empty to keep the current one.`,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Rows: ${rowCount}, photos: ${photoCount}\nAvailable columns (key | current title | sample values):\n${fields.map(f => `${f.key} | ${f.title} | ${f.samples.filter(Boolean).slice(0, 3).map(s => s.replace(/\s+/g, ' ').slice(0, 80)).join(' ¦ ')}`).join('\n')}\n\nGroup options: ${groups.join(', ')}\nSort options: ${sorts.join(', ')}\n\nInstruction: ${command || 'رتّب التقرير بشكل احترافي ومنطقي'}` }] }],
+  } as any).catch((e: any) => { throw friendly(e); });
+  const txt = (res.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  return JSON.parse(txt);
 }

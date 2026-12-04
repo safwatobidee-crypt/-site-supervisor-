@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Alert, ScrollView } from 'react-native';
+import { Alert, ScrollView, KeyboardAvoidingView } from 'react-native';
 import { I18nManager, View, ActivityIndicator, Text } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -7,7 +7,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { StoreProvider, useStore } from './src/store';
-import { C } from './src/ui';
+import { C, KeyboardHideButton } from './src/ui';
 import { UpdateBanner } from './src/UpdateBanner';
 import { LightFixHost } from './src/lightFix';
 import { StampEraserHost } from './src/stampEraser';
@@ -29,6 +29,7 @@ import CompaniesScreen from './src/screens/CompaniesScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import DocsScreen from './src/screens/DocsScreen';
 import MoreScreen from './src/screens/MoreScreen';
+import TranslateScreen from './src/screens/TranslateScreen';
 
 I18nManager.allowRTL(true);
 I18nManager.forceRTL(true);
@@ -39,7 +40,7 @@ const icon = (e: string) => ({ focused }: { focused: boolean }) => <Text style={
 
 function Tabs() {
   return (
-    <Tab.Navigator screenOptions={{ tabBarActiveTintColor: C.primary, headerStyle: { backgroundColor: C.primary }, headerTintColor: '#fff', tabBarLabelStyle: { fontSize: 11 } }}>
+    <Tab.Navigator screenOptions={{ tabBarActiveTintColor: C.primary, headerStyle: { backgroundColor: C.primary }, headerTintColor: '#fff', tabBarLabelStyle: { fontSize: 11 }, tabBarHideOnKeyboard: true }}>
       <Tab.Screen name="الكاميرا" component={CameraScreen} options={{ headerShown: false, tabBarIcon: icon('📷') }} />
       <Tab.Screen name="الصور" component={PhotosScreen} options={{ tabBarIcon: icon('🖼') }} />
       <Tab.Screen name="الملاحظات" component={NotesScreen} options={{ tabBarIcon: icon('📝') }} />
@@ -101,6 +102,7 @@ function Root() {
         <Stack.Screen name="ExcelWork" component={ExcelWorkScreen} options={{ title: 'مساحة Excel' }} />
         <Stack.Screen name="Share" component={ShareScreen} options={{ title: 'المشاركة والنسخة الاحتياطية' }} />
         <Stack.Screen name="Docs" component={DocsScreen} options={{ title: 'الملفات والذكاء الاصطناعي' }} />
+        <Stack.Screen name="Translate" component={TranslateScreen} options={{ title: 'ترجمة سريعة' }} />
       </Stack.Navigator>
     </NavigationContainer>
     </Guard>
@@ -112,7 +114,11 @@ export default function App() {
     <SafeAreaProvider>
       <StoreProvider>
         <StatusBar style="light" />
-        <Root />
+        {/* التطبيق يرسم خلف أشرطة النظام، فالكيبورد ما يصغّر الشاشة لحاله: نرفع المحتوى بمقدار الكيبورد */}
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <Root />
+        </KeyboardAvoidingView>
+        <KeyboardHideButton />
         <UpdateBanner />
         <LightFixGate />
         <StampEraserGate />

@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Image, Modal, PanResponder, TouchableOpacity, useWindowDimensions, ActivityIndicator, Alert } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets, SafeAreaProvider } from 'react-native-safe-area-context';
 import { detectStamps, eraseStamps, EraseRect } from './stampEraser';
 import { Btn, Row, C } from './ui';
 
@@ -12,14 +12,28 @@ export interface EraseItem { uri: string; w: number; h: number }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export function StampEraseModal({ items, onDone, onCancel }: {
+type Props = {
   items: EraseItem[];
   /** لكل صورة: مسار الصورة بعد الإزالة، أو null لو ما تغيّرت */
   onDone: (out: (string | null)[]) => void;
   onCancel: () => void;
-}) {
+};
+
+/** المودال يرسم خلف أشرطة النظام، فنحسب الحواف من داخله حتى ما تنزل الأزرار تحت أزرار الجوال */
+export function StampEraseModal(p: Props) {
+  return (
+    <Modal visible animationType="slide" onRequestClose={p.onCancel} statusBarTranslucent navigationBarTranslucent>
+      <SafeAreaProvider>
+        <EraseBody {...p} />
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
+
+function EraseBody({ items, onDone, onCancel }: Props) {
   const ins = useSafeAreaInsets();
   const { width: SW, height: SH } = useWindowDimensions();
+  const [area, setArea] = useState<{ w: number; h: number } | null>(null);
   const [idx, setIdx] = useState(0);
   const [rects, setRects] = useState<Record<number, EraseRect[]>>({});
   const [sel, setSel] = useState<number | null>(null);
@@ -32,7 +46,7 @@ export function StampEraseModal({ items, onDone, onCancel }: {
   const it = items[idx];
   const cur = rects[idx];
   // مقاس عرض الصورة على الشاشة
-  const maxW = SW - 16, maxH = SH * 0.56;
+  const maxW = (area?.w || SW) - 16, maxH = area?.h || SH * 0.4;
   const sc = Math.min(maxW / it.w, maxH / it.h);
   const dw = it.w * sc, dh = it.h * sc;
 
@@ -158,8 +172,7 @@ export function StampEraseModal({ items, onDone, onCancel }: {
   const shown = showPrev && preview[idx] ? preview[idx] : it.uri;
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <View style={{ flex: 1, backgroundColor: '#111', paddingTop: ins.top + 6, paddingBottom: ins.bottom + 6 }}>
+      <View style={{ flex: 1, backgroundColor: '#111', paddingTop: ins.top + 6, paddingBottom: Math.max(ins.bottom, 12) + 6 }}>
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: 12, flexWrap: 'nowrap' }}>
           <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>إزالة الختم الموجود</Text>
           <Text style={{ color: '#bbb' }}>{idx + 1} / {items.length}</Text>
@@ -168,9 +181,10 @@ export function StampEraseModal({ items, onDone, onCancel }: {
           المربعات الحمراء بتنمسح. اسحب بإصبعك لرسم مربع، اسحب المربع لتحريكه، والزاوية لتكبيره.
         </Text>
 
-        <View style={{ alignItems: 'center', justifyContent: 'center', marginTop: 8, height: maxH }}>
+        <View style={{ flex: 1, minHeight: 160, alignItems: 'center', justifyContent: 'center', marginTop: 8 }}
+          onLayout={e => { const { width, height } = e.nativeEvent.layout; setArea(a => (a && Math.abs(a.w - width) < 1 && Math.abs(a.h - height) < 1 ? a : { w: width, h: height })); }}>
           <View ref={box} collapsable={false} style={{ width: dw, height: dh, direction: 'ltr' }}
-            onLayout={() => box.current?.measureInWindow((x: number, y: number) => { origin.current = { x, y }; })}
+            onLayout={() => setTimeout(() => box.current?.measureInWindow((x: number, y: number) => { origin.current = { x, y }; }), 30)}
             {...(showPrev ? {} : pan.panHandlers)}>
             <Image source={{ uri: shown }} style={{ width: dw, height: dh }} fadeDuration={0} />
             {!showPrev && (cur || []).map((r, i) => (
@@ -223,7 +237,6 @@ export function StampEraseModal({ items, onDone, onCancel }: {
           </Row>
         </View>
       </View>
-    </Modal>
   );
 }
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, Alert, Linking } from 'react-native';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Field, s, Muted, Card, Sheet, H } from '../ui';
+import { Btn, Row, Chip, Field, s, Muted, Card, Sheet, H, KScroll } from '../ui';
 import { PlacePicker } from '../PlacePicker';
 import { Company } from '../types';
 import { uid, placeShort } from '../util';
@@ -19,7 +19,7 @@ export default function CompaniesScreen() {
   };
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={s.pad}>
+      <KScroll contentContainerStyle={s.pad}>
         <Btn title="إضافة شركة" icon="＋" onPress={() => setEdit(blank())} style={{ marginBottom: 10 }} />
         {data.companies.length === 0 && <Muted>أضف الشركات المشغلة والمسؤولة، وحدد دورها والمواقع المسؤولة عنها. التطبيق يختار الشركة تلقائياً حسب موقع الملاحظة.</Muted>}
         {data.companies.map(c => (
@@ -31,7 +31,7 @@ export default function CompaniesScreen() {
             <Muted>{data.notes.filter(n => n.companyId === c.id && n.status !== 'closed').length} ملاحظة غير مغلقة</Muted>
           </Card>
         ))}
-      </ScrollView>
+      </KScroll>
       <Sheet visible={!!edit} onClose={() => setEdit(null)} title="بيانات الشركة">
         {edit && (
           <>

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useStore } from '../store';
-import { Btn, Row, Chip, Field, s, Muted, C, Sheet } from '../ui';
+import { Btn, Row, Chip, Field, s, Muted, C, Sheet, KScroll } from '../ui';
 import { PlacePicker } from '../PlacePicker';
 import { Place, PlaceKind, Side } from '../types';
 import { uid, kindLabel, descendants } from '../util';
@@ -65,11 +65,11 @@ export default function PlacesScreen() {
 
   return (
     <View style={s.screen}>
-      <ScrollView contentContainerStyle={s.pad}>
+      <KScroll contentContainerStyle={s.pad}>
         <Muted>الهيكل: منطقة ← سايت ← زون ← مرفق ← أجزاء (داخلي / خارجي). اضغط على أي عنصر لتعديله أو نقله، و＋ لإضافة عنصر تحته.</Muted>
         <Btn small kind="light" title="إضافة منطقة جديدة" style={{ marginVertical: 8 }} onPress={() => addChild(null)} />
         {(kids['root'] || []).map(p => node(p, 0))}
-      </ScrollView>
+      </KScroll>
       <Sheet visible={!!edit} onClose={() => setEdit(null)} title={edit && data.places.some(x => x.id === edit.id) ? 'تعديل' : 'إضافة'}>
         {edit && (
           <>

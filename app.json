@@ -24,9 +24,11 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
         "WRITE_EXTERNAL_STORAGE",
         "READ_EXTERNAL_STORAGE",
-        "REQUEST_INSTALL_PACKAGES"
+        "REQUEST_INSTALL_PACKAGES",
+        "RECORD_AUDIO"
       ],
       "intentFilters": []
     },
@@ -46,7 +48,8 @@
         "expo-camera",
         {
           "cameraPermission": "التطبيق يستخدم الكاميرا لتصوير الملاحظات الميدانية",
-          "recordAudioAndroid": false
+          "recordAudioAndroid": true,
+          "microphonePermission": "لتسجيل الصوت مع فيديو الملاحظات"
         }
       ],
       [

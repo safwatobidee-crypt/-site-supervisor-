@@ -102,7 +102,7 @@ export async function exportNotes(d: AppData, notes: Note[], fmt: Fmt, langs: La
   // صور مصغرة للـ PDF و Word
   const photoMap: Record<string, string> = {};
   const tpl = resolveTpl(S, 'notes', tplId);
-  for (const n of notes) for (const pid of n.photoIds.slice(0, fmt === 'pdf' ? 8 : 4)) {
+  for (const n of notes) for (const pid of n.photoIds) {
     const ph = d.photos.find(p => p.id === pid);
     if (ph) { const b = await thumbB64(ph.uri); if (b) photoMap[pid] = b; }
   }
@@ -173,7 +173,7 @@ export async function exportWorkOrder(d: AppData, wo: WorkOrder, tplId?: string 
   const S = d.settings;
   const esc = (t: string) => (t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>');
   const photos: string[] = [];
-  for (const pid of [...wo.photoIds, ...(wo.tasks || []).flatMap(t => t.photoIds)].slice(0, 9)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
+  for (const pid of [...wo.photoIds, ...(wo.tasks || []).flatMap(t => t.photoIds)].slice(0, 40)) { const ph = d.photos.find(p => p.id === pid); if (ph) { const b = await thumbB64(ph.uri); if (b) photos.push(b); } }
   const linked = d.notes.filter(n => wo.noteIds.includes(n.id));
   const html = await shellHtml(d, 'workorder', { title: `أمر عمل ${woTypeLabel[wo.type]} رقم ${wo.number}`, body: `
   <table class="data">
