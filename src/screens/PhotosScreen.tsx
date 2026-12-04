@@ -12,6 +12,12 @@ import { PHOTO_DIR } from '../store';
 import { fixLight } from '../lightFix';
 import { feat } from '../features';
 import { Photo } from '../types';
+import { useVideoPlayer, VideoView } from 'expo-video';
+
+function VideoPlayerView({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, p => { p.loop = false; p.play(); });
+  return <VideoView player={player} style={{ flex: 1 }} contentFit="contain" nativeControls />;
+}
 
 export default function PhotosScreen({ navigation }: any) {
   const { data, update } = useStore();
@@ -26,7 +32,7 @@ export default function PhotosScreen({ navigation }: any) {
   const [fixing, setFixing] = useState<string | null>(null);
   const cols = 3;
   // صور الكاميرا الملتقطة قبل الإصلاح (ممكن تكون داكنة)
-  const darkCandidates = useMemo(() => data.photos.filter(p => !p.lightFixed && !p.by), [data.photos]);
+  const darkCandidates = useMemo(() => data.photos.filter(p => !p.lightFixed && !p.by && p.kind !== 'video'), [data.photos]);
 
   const runFix = async (list: Photo[], toGallery: boolean) => {
     let fixed = 0, done = 0;
@@ -75,7 +81,7 @@ export default function PhotosScreen({ navigation }: any) {
         <Row>
           <Chip label={filterPlace ? '📍 ' + placeShort(data.places, filterPlace) : '📍 كل المواقع'} active={!!filterPlace} onPress={() => (filterPlace ? setFilterPlace(null) : setPick(true))} />
           <Chip label="بدون ملاحظة فقط" active={onlyFree} onPress={() => setOnlyFree(v => !v)} />
-          <Muted>{photos.length} صورة</Muted>
+          <Muted>{photos.length} صورة وفيديو</Muted>
         </Row>
         <Row>
           <Btn small kind="light" icon="🗂" title="استيراد من معرض الجوال" onPress={() => navigation.navigate('الكاميرا', { importGallery: Date.now() })} />
@@ -87,12 +93,12 @@ export default function PhotosScreen({ navigation }: any) {
             <Btn small title={`ملاحظة جديدة (${sel.length})`} onPress={() => { navigation.navigate('NoteEdit', { photoIds: sel }); setSel([]); }} />
             <Btn small kind="light" title="تحديد الموقع" onPress={() => setAssign(true)} />
             <Btn small kind="light" title="أمر عمل" onPress={() => { navigation.navigate('WorkOrderEdit', { photoIds: sel }); setSel([]); }} />
-            {feat(data.settings, 'lightFix') && <Btn small kind="light" title="🔆 تفتيح" disabled={!!fixing} onPress={() => { const l = data.photos.filter(p => sel.includes(p.id)); setSel([]); askFix(l); }} />}
+            {feat(data.settings, 'lightFix') && <Btn small kind="light" title="🔆 تفتيح" disabled={!!fixing} onPress={() => { const l = data.photos.filter(p => sel.includes(p.id) && p.kind !== 'video'); setSel([]); if (l.length) askFix(l); }} />}
             <Btn small kind="danger" title="حذف" onPress={() => Alert.alert('حذف الصور', `حذف ${sel.length} صورة من التطبيق؟ (تبقى نسخة المعرض)`, [
               { text: 'إلغاء' },
               { text: 'حذف', style: 'destructive', onPress: () => {
                 const ids = new Set(sel);
-                data.photos.filter(p => ids.has(p.id)).forEach(p => deletePhotoFile(p.uri));
+                data.photos.filter(p => ids.has(p.id)).forEach(p => { deletePhotoFile(p.uri); if (p.thumbUri) deletePhotoFile(p.thumbUri); });
                 update(d => ({ ...d, photos: d.photos.filter(p => !ids.has(p.id)), notes: d.notes.map(n => ({ ...n, photoIds: n.photoIds.filter(x => !ids.has(x)) })) }));
                 setSel([]);
               } },
@@ -106,13 +112,15 @@ export default function PhotosScreen({ navigation }: any) {
         keyExtractor={p => p.id}
         numColumns={cols}
         contentContainerStyle={{ padding: 6 }}
-        ListEmptyComponent={<Muted style={{ textAlign: 'center', marginTop: 40 }}>لا توجد صور. صوّر من تبويب الكاميرا وتنحفظ هنا تلقائياً.</Muted>}
+        ListEmptyComponent={<Muted style={{ textAlign: 'center', marginTop: 40 }}>لا توجد صور. صوّر من تبويب الكاميرا (صورة أو فيديو) وتنحفظ هنا تلقائياً.</Muted>}
         renderItem={({ item, index }) => {
           const showDate = index === 0 || fmtDate(photos[index - 1].takenAt) !== fmtDate(item.takenAt);
           const on = sel.includes(item.id);
           return (
             <TouchableOpacity onPress={() => (sel.length ? toggle(item.id) : setView(item.id))} onLongPress={() => toggle(item.id)} style={{ margin: 2 }}>
-              <Image source={{ uri: item.uri }} style={{ width: size, height: size, borderRadius: 6, opacity: on ? 0.5 : 1 }} />
+              <Image source={{ uri: item.thumbUri || item.uri }} style={{ width: size, height: size, borderRadius: 6, opacity: on ? 0.5 : 1, backgroundColor: '#222' }} />
+              {item.kind === 'video' && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 26, color: '#fff', textShadowColor: '#000', textShadowRadius: 4 }}>▶</Text></View>}
+              {item.kind === 'video' && !!item.duration && <Text style={{ position: 'absolute', bottom: 4, right: 6, color: '#fff', fontSize: 11, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 4, borderRadius: 4 }}>{Math.floor(item.duration / 60)}:{String(item.duration % 60).padStart(2, '0')}</Text>}
               {on && <Text style={{ position: 'absolute', top: 4, right: 6, fontSize: 20 }}>✅</Text>}
               {usedIds.has(item.id) && <Text style={{ position: 'absolute', bottom: 4, left: 6, fontSize: 12 }}>📝</Text>}
               {showDate && <Text style={{ position: 'absolute', top: 2, left: 4, color: '#fff', fontSize: 10, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 3 }}>{fmtDate(item.takenAt)}</Text>}
@@ -125,13 +133,13 @@ export default function PhotosScreen({ navigation }: any) {
       <Modal visible={!!viewing} onRequestClose={() => setView(null)} statusBarTranslucent navigationBarTranslucent>
         {viewing && (
           <View style={{ flex: 1, backgroundColor: '#000', paddingTop: ins.top }}>
-            <Image source={{ uri: viewing.uri }} style={{ flex: 1, resizeMode: 'contain' }} />
+            {viewing.kind === 'video' ? <VideoPlayerView uri={viewing.uri} /> : <Image source={{ uri: viewing.uri }} style={{ flex: 1, resizeMode: 'contain' }} />}
             <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: ins.bottom + 12, backgroundColor: '#111' }}>
               <Text style={{ color: '#fff' }}>{fmtDateTime(viewing.takenAt)} | {fmtCoord(viewing.lat, viewing.lng)}</Text>
               <Text style={{ color: '#ccc' }}>{placePath(data.places, viewing.placeId) || 'بدون موقع'}</Text>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                 <Btn title="ملاحظة جديدة" style={{ flex: 1 }} onPress={() => { setView(null); navigation.navigate('NoteEdit', { photoIds: [viewing.id] }); }} />
-                <Btn title="مشاركة" kind="light" style={{ flex: 1 }} onPress={() => shareFile(viewing.uri, 'image/jpeg', 'مشاركة الصورة')} />
+                <Btn title="مشاركة" kind="light" style={{ flex: 1 }} onPress={() => shareFile(viewing.uri, viewing.kind === 'video' ? 'video/mp4' : 'image/jpeg', viewing.kind === 'video' ? 'مشاركة الفيديو' : 'مشاركة الصورة')} />
                 <Btn title="إغلاق" kind="light" style={{ flex: 1, backgroundColor: '#333' }} textColor="#fff" onPress={() => setView(null)} />
               </View>
             </View>

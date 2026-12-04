@@ -38,6 +38,9 @@ export interface Photo {
   by?: 'me' | 'supervisor' | 'import'; // مين صوّرها
   caption?: string;
   lightFixed?: boolean; // تم فحص/إصلاح الإضاءة
+  kind?: 'video'; // فيديو بدل صورة
+  thumbUri?: string; // صورة مصغرة للفيديو
+  duration?: number; // مدة الفيديو بالثواني
 }
 
 export type NoteStatus = 'open' | 'commented' | 'closed';

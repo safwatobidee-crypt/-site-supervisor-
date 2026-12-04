@@ -27,7 +27,7 @@ function Photos({ ids, photos, exclude, onToggle, onRemove, size = 84, selected,
         const off = exclude?.includes(p.id);
         return (
           <TouchableOpacity key={p.id} onPress={() => onToggle?.(p.id)} onLongPress={() => onRemove && Alert.alert('إزالة الصورة؟', '', [{ text: 'إلغاء' }, { text: 'إزالة', style: 'destructive', onPress: () => onRemove(p.id) }])}>
-            <Image source={{ uri: p.uri }} style={{ width: size, height: size, borderRadius: 6, marginEnd: 6, opacity: off ? 0.25 : 1, borderWidth: selected?.has(p.id) ? 3 : 0, borderColor: '#1c7ed6' }} />
+            <Image source={{ uri: p.thumbUri || p.uri }} style={{ width: size, height: size, borderRadius: 6, marginEnd: 6, opacity: off ? 0.25 : 1, borderWidth: selected?.has(p.id) ? 3 : 0, borderColor: '#1c7ed6' }} />
             {onToggle && exclude && <Text style={{ position: 'absolute', top: 2, start: 4, fontSize: 16 }}>{off ? '⬜' : '✅'}</Text>}
             {selected && <Text style={{ position: 'absolute', top: 2, start: 4, fontSize: 16 }}>{selected.has(p.id) ? '🔵' : '⚪'}</Text>}
             {label && <Text numberOfLines={1} style={{ width: size, fontSize: 10, color: '#1c7ed6', textAlign: 'center' }}>{label(p) || '—'}</Text>}

@@ -143,7 +143,7 @@ export default function NotesScreen({ navigation }: any) {
               <Card style={on ? { borderColor: C.primary, borderWidth: 2, backgroundColor: '#fffaf3' } : undefined}>
                 <Row style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                   {selecting && <Text style={{ fontSize: 22 }}>{on ? '☑' : '☐'}</Text>}
-                  {ph && <Image source={{ uri: ph.uri }} style={{ width: 64, height: 64, borderRadius: 6 }} />}
+                  {ph && <Image source={{ uri: ph.thumbUri || ph.uri }} style={{ width: 64, height: 64, borderRadius: 6 }} />}
                   <View style={{ flex: 1 }}>
                     <Row style={{ justifyContent: 'space-between' }}>
                       <Text style={{ fontWeight: '700', color: C.primary }}>#{n.number}</Text>

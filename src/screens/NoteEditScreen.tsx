@@ -113,7 +113,7 @@ export default function NoteEditScreen({ route, navigation }: any) {
       <ScrollView horizontal style={{ marginBottom: 8 }}>
         {photos.map(p => (
           <TouchableOpacity key={p.id} onLongPress={() => set({ photoIds: n.photoIds.filter(x => x !== p.id) })}>
-            <Image source={{ uri: p.uri }} style={{ width: 110, height: 110, borderRadius: 8, marginEnd: 6 }} />
+            <Image source={{ uri: p.thumbUri || p.uri }} style={{ width: 110, height: 110, borderRadius: 8, marginEnd: 6 }} />
           </TouchableOpacity>
         ))}
       </ScrollView>

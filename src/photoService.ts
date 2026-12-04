@@ -1,6 +1,7 @@
 import * as FS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as ImagePicker from 'expo-image-picker';
+import * as VideoThumbnails from 'expo-video-thumbnails';
 import { PHOTO_DIR } from './store';
 import { Photo } from './types';
 
@@ -66,15 +67,28 @@ export async function saveToGallery(uris: string[]): Promise<number> {
   return n;
 }
 
-/** حفظ فيديو الكاميرا في معرض الجوال (ألبوم على خطاه) */
-export async function saveVideoToGallery(uri: string): Promise<void> {
-  const perm = await MediaLibrary.requestPermissionsAsync();
-  if (!perm.granted) throw new Error('اسمح للتطبيق بالوصول للصور والفيديو عشان ينحفظ الفيديو');
-  const asset = await MediaLibrary.createAssetAsync(uri);
+/** يحفظ الفيديو داخل التطبيق (مع صورة مصغرة) وفي معرض الجوال لو مطلوب */
+export async function persistVideo(tmpUri: string, id: string, toGallery: boolean): Promise<{ uri: string; thumbUri?: string }> {
+  const dest = PHOTO_DIR + id + '.mp4';
+  await FS.copyAsync({ from: tmpUri, to: dest });
+  let thumbUri: string | undefined;
   try {
-    if (!albumCache) albumCache = await MediaLibrary.getAlbumAsync(ALBUM);
-    if (!albumCache) albumCache = await MediaLibrary.createAlbumAsync(ALBUM, asset, false);
-    else await MediaLibrary.addAssetsToAlbumAsync([asset], albumCache, false);
-  } catch {}
-  FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    const t = await VideoThumbnails.getThumbnailAsync(dest, { time: 400, quality: 0.75 });
+    thumbUri = PHOTO_DIR + id + '_t.jpg';
+    await FS.moveAsync({ from: t.uri, to: thumbUri });
+  } catch (e) { console.warn('video thumb', e); }
+  if (toGallery) {
+    try {
+      const perm = await MediaLibrary.requestPermissionsAsync();
+      if (perm.granted) {
+        const asset = await MediaLibrary.createAssetAsync(dest);
+        try {
+          if (!albumCache) albumCache = await MediaLibrary.getAlbumAsync(ALBUM);
+          if (!albumCache) albumCache = await MediaLibrary.createAlbumAsync(ALBUM, asset, false);
+          else await MediaLibrary.addAssetsToAlbumAsync([asset], albumCache, false);
+        } catch {}
+      }
+    } catch (e) { console.warn('video gallery', e); }
+  }
+  return { uri: dest, thumbUri };
 }

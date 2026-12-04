@@ -61,7 +61,7 @@ export default function DailyReportScreen() {
           if (!p) continue;
           if (!cache[id]) {
             setBusy(`الصور ${++n}/${total}`);
-            const r = await manipulateAsync(p.uri, [{ resize: { width: 800 } }], { compress: 0.6, format: SaveFormat.JPEG, base64: true }).catch(() => null);
+            const r = await manipulateAsync(p.thumbUri || p.uri, [{ resize: { width: 800 } }], { compress: 0.6, format: SaveFormat.JPEG, base64: true }).catch(() => null);
             if (!r?.base64) continue;
             cache[id] = r.base64;
           }
@@ -142,7 +142,7 @@ export default function DailyReportScreen() {
               const off = excluded.has(p.id);
               return (
                 <TouchableOpacity key={p.id} onPress={() => setExcluded(x => { const n = new Set(x); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} style={{ margin: 2 }}>
-                  <Image source={{ uri: p.uri }} style={{ width: 72, height: 72, borderRadius: 6, opacity: off ? 0.25 : 1 }} />
+                  <Image source={{ uri: p.thumbUri || p.uri }} style={{ width: 72, height: 72, borderRadius: 6, opacity: off ? 0.25 : 1 }} />
                   <Text style={{ position: 'absolute', top: 2, start: 4 }}>{off ? '⬜' : linked.has(p.id) ? '🔗' : '✅'}</Text>
                 </TouchableOpacity>
               );

@@ -34,7 +34,7 @@ export function AppPhotoPicker({ visible, onClose, onPick, exclude = [] }: { vis
           const on = sel.includes(item.id);
           return (
             <TouchableOpacity onPress={() => toggle(item.id)} style={{ margin: 2 }}>
-              <Image source={{ uri: item.uri }} style={{ width: size, height: size, borderRadius: 6, opacity: on ? 0.5 : 1 }} />
+              <Image source={{ uri: item.thumbUri || item.uri }} style={{ width: size, height: size, borderRadius: 6, opacity: on ? 0.5 : 1 }} />
               {on && <Text style={{ position: 'absolute', top: 2, right: 4, fontSize: 18 }}>✅</Text>}
               {!!item.placeId && <Text numberOfLines={1} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, color: '#fff', fontSize: 9, backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 2 }}>{placeShort(data.places, item.placeId)}</Text>}
             </TouchableOpacity>

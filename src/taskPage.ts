@@ -41,14 +41,14 @@ export async function buildTaskPage(d: AppData, wo: WorkOrder, langs: L3[] = ['a
     const photos: PagePhoto[] = [];
     for (const pid of t.photoIds.slice(0, 6)) {
       const ph = d.photos.find(p => p.id === pid);
-      const b = ph ? await small(ph.uri) : null;
+      const b = ph ? await small(ph.thumbUri || ph.uri) : null;
       if (b) photos.push({ id: pid, data: b, at: ph!.takenAt });
     }
     // صور المشرف السابقة ترجع معه حتى ما تضيع لو أرسلنا الصفحة مرة ثانية
     const supPhotos: PagePhoto[] = [];
     for (const pid of t.supPhotoIds) {
       const ph = d.photos.find(p => p.id === pid);
-      const b = ph ? await small(ph.uri, 900) : null;
+      const b = ph ? await small(ph.thumbUri || ph.uri, 900) : null;
       if (b) supPhotos.push({ id: pid, data: b, at: ph!.takenAt, placeId: ph!.placeId ?? null });
     }
     const texts = Array.from(new Set(langs.map(l => trOf(t, 'text', l)).filter(Boolean)));

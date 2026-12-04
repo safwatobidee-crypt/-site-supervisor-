@@ -181,9 +181,9 @@ export async function exportNotesOffice(d: AppData, notes: Note[], fmt: OfficeFm
       done++; step?.(`تجهيز الصور ${done} / ${total}`);
       const ph = d.photos.find(p => p.id === pid);
       if (!ph) continue;
-      const pd = await photoData(ph.uri, Math.min(900, px * 3));
+      const pd = await photoData(ph.thumbUri || ph.uri, Math.min(900, px * 3));
       if (!pd) continue;
-      const cap = [t.capDate ? fmtDateTime(ph.takenAt) : '', t.capPlace && ph.placeId && ph.placeId !== n.placeId ? placeShort(d.places, ph.placeId) : ''].filter(Boolean).join(' • ');
+      const cap = [ph.kind === 'video' ? '🎬' : '', t.capDate ? fmtDateTime(ph.takenAt) : '', t.capPlace && ph.placeId && ph.placeId !== n.placeId ? placeShort(d.places, ph.placeId) : ''].filter(Boolean).join(' • ');
       photos.push({ ...pd, cap });
     }
     const cells: Record<string, string> = {};
@@ -241,7 +241,7 @@ export async function exportWOOffice(d: AppData, wo: WorkOrder, fmt: OfficeFmt, 
         if (ex.includes(id)) continue;
         const ph = d.photos.find(p => p.id === id);
         if (!ph) continue;
-        const pd = await photoData(ph.uri, 600);
+        const pd = await photoData(ph.thumbUri || ph.uri, 600);
         if (pd) photos.push({ ...pd, cap: [label, t.capDate ? fmtDateTime(ph.takenAt) : ''].filter(Boolean).join(' • ') });
       }
     }

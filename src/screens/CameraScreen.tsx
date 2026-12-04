@@ -11,14 +11,21 @@ import { useIsFocused } from '@react-navigation/native';
 import { useStore } from '../store';
 import { StampOverlay, StampInfo } from '../stamp';
 import { PlacePicker } from '../PlacePicker';
-import { persistPhoto, saveVideoToGallery } from '../photoService';
+import { persistPhoto, persistVideo } from '../photoService';
+import VideoStamp from '../../modules/video-stamp';
 import { StampTimeBox, StampTimeOpt, applyStampTime, defaultStampTime } from '../StampTime';
 import { uid, placePath } from '../util';
 import { Btn, C } from '../ui';
 import { feat } from '../features';
 import { StampEraseModal } from '../StampEraseModal';
 
-interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null; stamp: boolean; fromGallery?: boolean; cleaned?: boolean }
+interface Pending { id: string; rawUri: string; w: number; h: number; info: StampInfo; placeId: string | null; stamp: boolean; fromGallery?: boolean; cleaned?: boolean; video?: boolean; duration?: number }
+
+/** مقاس الفيديو كما يظهر (بعد الدوران) */
+async function videoDims(uri: string, w?: number, h?: number) {
+  try { const i = await VideoStamp?.info(uri); if (i && i.width && i.height) return { w: i.width, h: i.height, dur: Math.round(i.duration / 1000) }; } catch {}
+  return { w: w || 1080, h: h || 1920, dur: 0 };
+}
 
 /** يقرأ قيمة GPS من EXIF سواء كانت رقم أو كسور "23/1,25/1,1234/100" */
 function exifCoord(v: any, ref: any): number | undefined {
@@ -123,17 +130,20 @@ export default function CameraScreen({ navigation, route }: any) {
     if (!cam.current) return;
     if (recording) { cam.current.stopRecording(); return; }
     setRecording(true);
+    const startedAt = Date.now();
     try {
       const r = await cam.current.recordAsync({ maxDuration: 900 });
       setRecording(false);
       if (!r?.uri) return;
-      setVideoNote('جاري حفظ الفيديو…');
-      await saveVideoToGallery(r.uri);
-      setLastUri(r.uri); setLastIsVideo(true);
-      setVideoNote('✅ انحفظ الفيديو في ألبوم "على خطاه"');
-      setTimeout(() => setVideoNote(null), 3000);
+      // الفيديو يدخل نفس طابور الصور: يتختم ثم ينحفظ في صور التطبيق والمعرض
+      const l = loc.current;
+      const dm = await videoDims(r.uri);
+      setQueue(q => [...q, {
+        id: uid(), rawUri: r.uri, w: dm.w, h: dm.h, duration: dm.dur, video: true, placeId: st.currentPlaceId, stamp: st.stamp.enabled,
+        info: { takenAt: startedAt, lat: l?.coords.latitude, lng: l?.coords.longitude, accuracy: l?.coords.accuracy ?? undefined, placeText, project: st.projectName, area: st.areaName, supervisor: st.supervisorName },
+      }]);
     } catch (e: any) {
-      setRecording(false); setVideoNote(null);
+      setRecording(false);
       Alert.alert('الفيديو', String(e?.message || e));
     }
   };
@@ -191,10 +201,18 @@ export default function CameraScreen({ navigation, route }: any) {
       setAskImport(true);
       return;
     }
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 0, exif: true, quality: 1 });
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, selectionLimit: 0, exif: true, quality: 1 });
     if (r.canceled || !r.assets?.length) return;
     const items: Pending[] = [];
     for (const a of r.assets) {
+      if (a.type === 'video') {
+        const dm = await videoDims(a.uri, a.width, a.height);
+        items.push({
+          id: uid(), rawUri: a.uri, w: dm.w, h: dm.h, duration: dm.dur || Math.round((a.duration || 0) / 1000), video: true, placeId: st.currentPlaceId, stamp: withStamp, fromGallery: true,
+          info: { takenAt: Date.now(), placeText, project: st.projectName, area: st.areaName, supervisor: st.supervisorName },
+        });
+        continue;
+      }
       let w = a.width, h = a.height;
       if (!w || !h) ({ w, h } = await imageSize(a.uri));
       const e: any = a.exif || {};
@@ -209,7 +227,9 @@ export default function CameraScreen({ navigation, route }: any) {
       });
     }
     const timed = withStamp ? applyStampTime(items, stampTime) : items;
-    if (removeStamp) setEraseJob(timed);
+    // إزالة الختم القديم للصور فقط، الفيديو يروح مباشرة
+    const imgs = timed.filter(p => !p.video), vids = timed.filter(p => p.video);
+    if (removeStamp && imgs.length) { setEraseJob(imgs); if (vids.length) setQueue(q => [...q, ...vids]); }
     else setQueue(q => [...q, ...timed]);
   }, [st, placeText, canErase, stampTime]);
 
@@ -240,7 +260,7 @@ export default function CameraScreen({ navigation, route }: any) {
 
   // معالجة الصور بالتسلسل: رسم الختم ثم الحفظ مباشرة بدون سؤال
   const current = queue[0];
-  const outW = current ? Math.min(1920, current.w) : 0;
+  const outW = current ? Math.min(current.video ? 1080 : 1920, current.w) : 0;
   const viewW = SW;
   const viewH = current ? (viewW * current.h) / current.w : 0;
 
@@ -250,6 +270,7 @@ export default function CameraScreen({ navigation, route }: any) {
     if (!current) return;
     let cancelled = false;
     (async () => {
+      if (current.video) { await processVideo(current, () => cancelled); if (!cancelled) setQueue(q => q.slice(1)); return; }
       if (current.stamp) {
         await new Promise<void>(res => { imgLoaded.current = res; setTimeout(res, 2500); });
         // نعطي أندرويد وقت يرسم الصورة كاملة قبل الالتقاط (كانت تنلقط وهي لسا شفافة فتطلع داكنة)
@@ -279,6 +300,48 @@ export default function CameraScreen({ navigation, route }: any) {
     return () => { cancelled = true; };
   }, [current?.id]);
 
+  /** فيديو: نرسم الختم كصورة شفافة بمقاس الفيديو، ونطبعها على كل الإطارات، ثم نحفظه في صور التطبيق والمعرض */
+  async function processVideo(cur: Pending, isCancelled: () => boolean) {
+    let final = cur.rawUri;
+    let stamped = false;
+    if (cur.stamp) {
+      if (!VideoStamp) {
+        setVideoNote('⚠️ ختم الفيديو يحتاج تحديث التطبيق — انحفظ بدون ختم');
+      } else {
+        try {
+          setVideoNote('جاري ختم الفيديو… (يأخذ وقت حسب طوله)');
+          await new Promise(r => setTimeout(r, 450));
+          if (isCancelled()) return;
+          const png = await captureRef(stampRef, { format: 'png', quality: 1, result: 'tmpfile', width: outW, height: Math.round((outW * cur.h) / cur.w) });
+          const out = FS.cacheDirectory + cur.id + '_s.mp4';
+          final = await VideoStamp.stamp(cur.rawUri, png, out);
+          stamped = true;
+          FS.deleteAsync(png, { idempotent: true }).catch(() => {});
+        } catch (e: any) {
+          console.warn('video stamp', e);
+          Alert.alert('ختم الفيديو', 'ما قدرت أختم هذا الفيديو، انحفظ بدون ختم.\n' + String(e?.message || e));
+        }
+      }
+    }
+    try {
+      setVideoNote('جاري حفظ الفيديو…');
+      const saved = await persistVideo(final, cur.id, (st.saveToGallery || !cur.fromGallery) && !(cur.fromGallery && !stamped));
+      update(d => ({
+        ...d,
+        photos: [{ id: cur.id, uri: saved.uri, thumbUri: saved.thumbUri, kind: 'video', duration: cur.duration, takenAt: cur.info.takenAt, lat: cur.info.lat, lng: cur.info.lng, accuracy: cur.info.accuracy, placeId: cur.placeId, width: cur.w, height: cur.h, lightFixed: true }, ...d.photos],
+      }));
+      setLastUri(saved.thumbUri || null); setLastIsVideo(!saved.thumbUri);
+      setCount(c => c + 1);
+      setVideoNote(stamped ? '✅ انحفظ الفيديو بالختم في صور التطبيق والمعرض' : '✅ انحفظ الفيديو في صور التطبيق');
+      setTimeout(() => setVideoNote(null), 3500);
+      if (!cur.fromGallery || stamped) FS.deleteAsync(cur.rawUri, { idempotent: true }).catch(() => {});
+      if (final !== cur.rawUri) FS.deleteAsync(final, { idempotent: true }).catch(() => {});
+    } catch (e: any) {
+      setVideoNote(null);
+      Alert.alert('الفيديو', 'ما انحفظ الفيديو: ' + String(e?.message || e));
+    }
+  }
+
   if (!camPerm) return <View style={{ flex: 1, backgroundColor: '#000' }} />;
   if (!camPerm.granted) {
     return (
@@ -299,8 +362,8 @@ export default function CameraScreen({ navigation, route }: any) {
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       {/* منطقة رسم الختم (خارج الشاشة) */}
       {current?.stamp && (
-        <View ref={stampRef} collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: viewW, height: viewH, backgroundColor: '#000' }}>
-          <Image source={{ uri: current.rawUri }} style={{ width: viewW, height: viewH, opacity: 1 }} fadeDuration={0} onLoad={onStampImageLoad} />
+        <View ref={stampRef} collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: viewW, height: viewH, backgroundColor: current.video ? 'transparent' : '#000' }}>
+          {!current.video && <Image source={{ uri: current.rawUri }} style={{ width: viewW, height: viewH, opacity: 1 }} fadeDuration={0} onLoad={onStampImageLoad} />}
           <StampOverlay st={st.stamp} info={current.info} width={viewW} />
         </View>
       )}
